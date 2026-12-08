@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>OV in Apeldoorn — Live Bustijden &amp; Lijnen</title>
+  <title>OV in Apeldoorn — Live Satellietkaart &amp; Bustijden</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="./style.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -21,7 +23,22 @@
   </header>
 
   <main class="container">
-    <!-- Halte & Zoekkaart -->
+    <!-- Live Satellietkaart (PDOK 25cm Luchtfoto / Esri) -->
+    <section class="glass-card map-card">
+      <div class="board-head">
+        <div class="map-title-wrap">
+          <h3>🛰️ Live Busradar Apeldoorn (Echte Satellietbeelden)</h3>
+          <span id="liveBusesPill" class="pill-tag cyan">⏳ Scannen...</span>
+        </div>
+        <div class="layer-btns">
+          <button id="btnLayerPdok" class="line-chip active" type="button">PDOK 25cm</button>
+          <button id="btnLayerEsri" class="line-chip" type="button">Esri Satelliet</button>
+        </div>
+      </div>
+      <div id="apeldoornMap" class="map-box"></div>
+    </section>
+
+    <!-- Halte & Lijnfilters -->
     <section class="glass-card controls-card">
       <div class="card-head">
         <div>
@@ -41,7 +58,6 @@
         <select id="stopSelect" class="glass-select" aria-label="Kies bushalte in Apeldoorn"></select>
       </div>
 
-      <!-- Lijnen filter -->
       <div id="linesFilterRow" class="lines-filter-row"></div>
     </section>
 
@@ -71,8 +87,8 @@
         <button id="btnCloseHelp" class="btn-close" type="button" aria-label="Sluiten">✕</button>
       </div>
       <div class="modal-body">
-        <p><strong>100% Live Bussen in Apeldoorn:</strong> Toont realtime vertrektijden, exacte vertragingen (<code>+min</code>) en geannuleerde ritten (<code>GEANNULEERD</code>) voor alle 51 bushaltes en buslijnen in Apeldoorn via OVapi.</p>
-        <p>Ververst automatisch elke 15 seconden. Tik op een lijnnummer om op één buslijn te filteren.</p>
+        <p><strong>100% Echte Satellietbeelden &amp; Live OVapi:</strong> Bovenin zie je echte 25cm PDOK-luchtfoto's (of Esri satellietbeelden) van Apeldoorn met alle 51 bushaltes en alle actief rijdende buslijnen op basis van realtime OVapi-data.</p>
+        <p>Geen neppe/gesimuleerde bussen: als er 's nachts geen bussen rijden, toont de kaart 0 rijdende bussen; overdag verschijnen alle actieve ritten met vertraging (<code>+min</code>) en uitval (<code>GEANNULEERD</code>).</p>
       </div>
     </div>
   </div>

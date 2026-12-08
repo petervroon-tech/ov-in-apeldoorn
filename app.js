@@ -1,4 +1,4 @@
-// OV in Apeldoorn — 100% Live Bussen, Vertragingen & Uitval via OVapi
+// OV in Apeldoorn — 100% Live Bussen, Vertragingen, Uitval & Echte Satellietbeelden
 
 const APELDOORN_STOPS = [
   { code: 'Apd', name: 'Station Apeldoorn (Centrum)' },
@@ -61,7 +61,14 @@ const state = {
   selectedStopCode: 'Apd',
   selectedLine: 'ALL',
   departures: [],
-  proxyUrl: OVAPI_PROXY_URL
+  allStopCoords: {}, // code -> { lat, lon, name }
+  activeBuses: [],   // live bussen over heel Apeldoorn
+  allNetworkLines: [],
+  proxyUrl: OVAPI_PROXY_URL,
+  map: null,
+  mapLayers: { pdok: null, esri: null },
+  stopMarkers: [],
+  busMarkers: []
 };
 
 function fmtTime(isoStr) {
@@ -95,6 +102,70 @@ async function loadVersion() {
       if (helpBadge) helpBadge.textContent = `v${data.version} Build ${data.build}`;
     }
   } catch (e) {}
+}
+
+function initMap() {
+  if (state.map || typeof L === 'undefined') return;
+  state.map = L.map('apeldoornMap').setView([52.2112, 5.9699], 13);
+
+  state.mapLayers.pdok = L.tileLayer(
+    'https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg',
+    { maxZoom: 19, attribution: 'PDOK 25cm Luchtfoto Actueel' }
+  ).addTo(state.map);
+
+  state.mapLayers.esri = L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    { maxZoom: 18, attribution: 'Esri World Imagery' }
+  );
+}
+
+function renderMapMarkers() {
+  if (!state.map || typeof L === 'undefined') return;
+
+  for (const m of state.stopMarkers) state.map.removeLayer(m);
+  for (const m of state.busMarkers) state.map.removeLayer(m);
+  state.stopMarkers = [];
+  state.busMarkers = [];
+
+  for (const code of Object.keys(state.allStopCoords)) {
+    const sc = state.allStopCoords[code];
+    const isSelected = code === state.selectedStopCode;
+    const stopDot = L.circleMarker([sc.lat, sc.lon], {
+      radius: isSelected ? 7 : 4.5,
+      color: isSelected ? '#ffc917' : '#38bdf8',
+      weight: isSelected ? 2.5 : 1,
+      fillColor: isSelected ? '#ffc917' : '#0ea5e9',
+      fillOpacity: 0.75
+    }).addTo(state.map);
+    stopDot.bindTooltip(`🚏 ${sc.name}`, { direction: 'top' });
+    stopDot.on('click', () => selectStop(code));
+    state.stopMarkers.push(stopDot);
+  }
+
+  const visibleBuses = state.selectedLine === 'ALL'
+    ? state.activeBuses
+    : state.activeBuses.filter(b => b.line === state.selectedLine);
+
+  for (const b of visibleBuses) {
+    const color = b.cancelled ? '#ef4444' : (b.delayMin > 0 ? '#f59e0b' : '#10b981');
+    const busMarker = L.circleMarker([b.lat, b.lon], {
+      radius: 9,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: color,
+      fillOpacity: 0.96
+    }).addTo(state.map);
+
+    const statusStr = b.cancelled
+      ? '✕ GEANNULEERD'
+      : (b.delayMin > 0 ? `+${b.delayMin} min te laat` : '✓ Op tijd');
+    busMarker.bindTooltip(
+      `🚌 Lijn ${b.line} ➔ ${b.destination} (${b.expectedTime} · ${statusStr})`,
+      { direction: 'top' }
+    );
+    busMarker.on('click', () => selectStop(b.stopCode));
+    state.busMarkers.push(busMarker);
+  }
 }
 
 function renderQuickStops() {
@@ -133,9 +204,12 @@ function renderStopSelect(filterText = '') {
 function renderLineFilters() {
   const row = document.getElementById('linesFilterRow');
   if (!row) return;
-  const lines = Array.from(new Set(state.departures.map(d => d.line))).sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
-  row.innerHTML = '';
+  const activeLines = new Set(state.departures.map(d => d.line));
+  const busLines = new Set(state.activeBuses.map(b => b.line));
+  const allLines = Array.from(new Set([...activeLines, ...busLines, ...state.allNetworkLines]))
+    .sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
 
+  row.innerHTML = '';
   const allBtn = document.createElement('button');
   allBtn.type = 'button';
   allBtn.className = 'line-chip' + (state.selectedLine === 'ALL' ? ' active' : '');
@@ -144,19 +218,21 @@ function renderLineFilters() {
     state.selectedLine = 'ALL';
     renderLineFilters();
     renderDepartures();
+    renderMapMarkers();
   });
   row.appendChild(allBtn);
 
-  for (const ln of lines) {
+  for (const ln of allLines) {
     const cnt = state.departures.filter(d => d.line === ln).length;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'line-chip' + (state.selectedLine === ln ? ' active' : '');
-    btn.textContent = `Lijn ${ln} (${cnt})`;
+    btn.textContent = cnt > 0 ? `Lijn ${ln} (${cnt})` : `Lijn ${ln}`;
     btn.addEventListener('click', () => {
       state.selectedLine = ln;
       renderLineFilters();
       renderDepartures();
+      renderMapMarkers();
     });
     row.appendChild(btn);
   }
@@ -166,16 +242,6 @@ function renderDepartures() {
   const listEl = document.getElementById('departuresList');
   const countEl = document.getElementById('departuresCountPill');
   if (!listEl) return;
-
-  if (!state.proxyUrl) {
-    if (countEl) countEl.textContent = 'Proxy vereist';
-    listEl.innerHTML = `
-      <div class="empty-msg">
-        <strong>Nog één stap voor 100% live bustijden:</strong><br/>
-        <code>v0.ovapi.nl</code> draait op <code>http://</code> zonder CORS. Klik rechtsboven op <strong>⚙️ Proxy</strong> om je gratis Cloudflare Worker URL in te vullen, dan stromen alle live bussen, vertragingen en geannuleerde ritten in Apeldoorn direct binnen.
-      </div>`;
-    return;
-  }
 
   const visible = state.selectedLine === 'ALL'
     ? state.departures
@@ -222,69 +288,127 @@ function renderDepartures() {
   }
 }
 
-async function fetchLiveDepartures() {
-  const pill = document.getElementById('liveStatusPill');
-  if (!state.proxyUrl) {
-    if (pill) {
-      pill.className = 'pill-tag gold';
-      pill.textContent = '⚙️ Stel Proxy URL in';
+async function fetchNetworkLines() {
+  try {
+    const res = await fetch(`${state.proxyUrl}/line/?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const lines = new Set();
+    for (const k of Object.keys(data)) {
+      const v = data[k];
+      if (v && (v.LineName || '').toLowerCase().includes('apeldoorn') && v.LinePublicNumber) {
+        lines.add(String(v.LinePublicNumber));
+      }
     }
-    renderDepartures();
-    return;
-  }
+    state.allNetworkLines = Array.from(lines);
+    renderLineFilters();
+  } catch (e) {}
+}
 
+async function fetchAllApeldoornLive() {
+  const pill = document.getElementById('liveStatusPill');
+  const busesPill = document.getElementById('liveBusesPill');
   if (pill) {
     pill.className = 'pill-tag cyan';
     pill.textContent = '⏳ Live ophalen...';
   }
 
   try {
-    const url = `${state.proxyUrl}/stopareacode/${encodeURIComponent(state.selectedStopCode)}?t=${Date.now()}`;
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const stopGroup = data[state.selectedStopCode] || {};
+    const codes = APELDOORN_STOPS.map(s => s.code);
+    const mid = Math.ceil(codes.length / 2);
+    const [res1, res2] = await Promise.all([
+      fetch(`${state.proxyUrl}/stopareacode/${codes.slice(0, mid).join(',')}?t=${Date.now()}`, { cache: 'no-store' }),
+      fetch(`${state.proxyUrl}/stopareacode/${codes.slice(mid).join(',')}?t=${Date.now()}`, { cache: 'no-store' })
+    ]);
+    if (!res1.ok || !res2.ok) throw new Error('OVapi fout');
+    const [d1, d2] = await Promise.all([res1.json(), res2.json()]);
+    const merged = { ...d1, ...d2 };
 
-    const parsed = [];
-    for (const tpc of Object.keys(stopGroup)) {
-      const tpcObj = stopGroup[tpc];
-      const stopInfo = tpcObj.Stop || {};
-      const passes = tpcObj.Passes || {};
-      for (const passKey of Object.keys(passes)) {
-        const p = passes[passKey];
-        if ((p.TransportType || 'BUS') !== 'BUS') continue;
-        const targetIso = p.TargetDepartureTime || p.TargetArrivalTime;
-        const expectedIso = p.ExpectedDepartureTime || p.ExpectedArrivalTime || targetIso;
-        const delayMin = getMinutesDiff(targetIso, expectedIso);
-        const cancelled = p.TripStopStatus === 'CANCEL';
-        parsed.push({
-          id: passKey,
-          line: String(p.LinePublicNumber || p.LinePlanningNumber || '?'),
-          destination: p.DestinationName50 || p.LineName || 'Onbekende bestemming',
-          operator: p.DataOwnerCode || 'OV',
-          platform: stopInfo.TimingPointName || tpc,
-          targetTime: fmtTime(targetIso),
-          expectedTime: fmtTime(expectedIso),
-          sortMs: new Date(expectedIso || targetIso).getTime() || 0,
-          delayMin,
-          cancelled,
-          etaMin: getMinutesUntil(expectedIso || targetIso)
-        });
+    const selectedDepartures = [];
+    const tripMap = new Map();
+    const nowMs = Date.now();
+
+    for (const stopCode of Object.keys(merged)) {
+      const stopGroup = merged[stopCode] || {};
+      const stopMeta = APELDOORN_STOPS.find(s => s.code === stopCode);
+
+      for (const tpc of Object.keys(stopGroup)) {
+        const tpcObj = stopGroup[tpc];
+        const stopInfo = tpcObj.Stop || {};
+        if (stopInfo.Latitude && stopInfo.Longitude && !state.allStopCoords[stopCode]) {
+          state.allStopCoords[stopCode] = {
+            lat: stopInfo.Latitude,
+            lon: stopInfo.Longitude,
+            name: stopMeta ? stopMeta.name : (stopInfo.TimingPointName || stopCode)
+          };
+        }
+
+        const passes = tpcObj.Passes || {};
+        for (const passKey of Object.keys(passes)) {
+          const p = passes[passKey];
+          if ((p.TransportType || 'BUS') !== 'BUS') continue;
+          const targetIso = p.TargetDepartureTime || p.TargetArrivalTime;
+          const expectedIso = p.ExpectedDepartureTime || p.ExpectedArrivalTime || targetIso;
+          const sortMs = new Date(expectedIso || targetIso).getTime() || 0;
+          const delayMin = getMinutesDiff(targetIso, expectedIso);
+          const cancelled = p.TripStopStatus === 'CANCEL';
+          const item = {
+            id: passKey,
+            stopCode,
+            line: String(p.LinePublicNumber || p.LinePlanningNumber || '?'),
+            destination: p.DestinationName50 || p.LineName || 'Onbekende bestemming',
+            operator: p.DataOwnerCode || 'OV',
+            platform: stopInfo.TimingPointName || tpc,
+            targetTime: fmtTime(targetIso),
+            expectedTime: fmtTime(expectedIso),
+            sortMs,
+            delayMin,
+            cancelled,
+            etaMin: getMinutesUntil(expectedIso || targetIso)
+          };
+
+          if (stopCode === state.selectedStopCode) {
+            selectedDepartures.push(item);
+          }
+
+          // Live bus op de satellietkaart (ritten binnen -2 tot +35 min in Apeldoorn)
+          if (sortMs >= nowMs - 120000 && sortMs <= nowMs + 35 * 60000 && stopInfo.Latitude && stopInfo.Longitude) {
+            const tripKey = `${item.operator}_${item.line}_${p.JourneyNumber || passKey}`;
+            const prev = tripMap.get(tripKey);
+            if (!prev || sortMs < prev.sortMs) {
+              tripMap.set(tripKey, {
+                ...item,
+                lat: stopInfo.Latitude,
+                lon: stopInfo.Longitude
+              });
+            }
+          }
+        }
       }
     }
 
-    parsed.sort((a, b) => a.sortMs - b.sortMs);
-    state.departures = parsed;
+    selectedDepartures.sort((a, b) => a.sortMs - b.sortMs);
+    state.departures = selectedDepartures;
+    state.activeBuses = Array.from(tripMap.values());
+
     if (pill) {
       pill.className = 'pill-tag green';
-      pill.textContent = `● Live OVapi (${parsed.length} ritten)`;
+      pill.textContent = `● Live OVapi (${selectedDepartures.length} ritten)`;
     }
+    if (busesPill) {
+      busesPill.className = state.activeBuses.length > 0 ? 'pill-tag green' : 'pill-tag muted';
+      busesPill.textContent = state.activeBuses.length > 0
+        ? `🚌 ${state.activeBuses.length} actieve bussen live`
+        : '🌙 0 actieve bussen (nacht/rust)';
+    }
+
     renderLineFilters();
     renderDepartures();
+    renderMapMarkers();
   } catch (err) {
     if (pill) {
       pill.className = 'pill-tag red';
-      pill.textContent = '✕ Proxy niet bereikbaar';
+      pill.textContent = '✕ OVapi niet bereikbaar';
     }
     renderDepartures();
   }
@@ -299,14 +423,21 @@ function selectStop(code) {
   renderQuickStops();
   const sel = document.getElementById('stopSelect');
   if (sel) sel.value = code;
-  fetchLiveDepartures();
+
+  const coord = state.allStopCoords[code];
+  if (state.map && coord) {
+    state.map.panTo([coord.lat, coord.lon]);
+  }
+  fetchAllApeldoornLive();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   loadVersion();
+  initMap();
   renderQuickStops();
   renderStopSelect();
   selectStop('Apd');
+  fetchNetworkLines();
 
   setInterval(() => {
     const el = document.getElementById('clockDisp');
@@ -314,7 +445,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }, 1000);
 
   setInterval(() => {
-    if (!document.hidden && state.proxyUrl) fetchLiveDepartures();
+    if (!document.hidden) fetchAllApeldoornLive();
   }, 15000);
 
   document.getElementById('stopSearchInput').addEventListener('input', (e) => {
@@ -323,7 +454,22 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('stopSelect').addEventListener('change', (e) => {
     selectStop(e.target.value);
   });
-  document.getElementById('btnRefreshNow').addEventListener('click', fetchLiveDepartures);
+  document.getElementById('btnRefreshNow').addEventListener('click', fetchAllApeldoornLive);
+
+  document.getElementById('btnLayerPdok').addEventListener('click', (e) => {
+    if (!state.map) return;
+    state.map.removeLayer(state.mapLayers.esri);
+    state.mapLayers.pdok.addTo(state.map);
+    e.target.classList.add('active');
+    document.getElementById('btnLayerEsri').classList.remove('active');
+  });
+  document.getElementById('btnLayerEsri').addEventListener('click', (e) => {
+    if (!state.map) return;
+    state.map.removeLayer(state.mapLayers.pdok);
+    state.mapLayers.esri.addTo(state.map);
+    e.target.classList.add('active');
+    document.getElementById('btnLayerPdok').classList.remove('active');
+  });
 
   const helpModal = document.getElementById('helpModal');
   document.getElementById('btnOpenHelp').addEventListener('click', () => helpModal.classList.add('open'));
