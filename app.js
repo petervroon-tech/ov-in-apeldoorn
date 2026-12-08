@@ -63,7 +63,6 @@ const state = {
   departures: [],
   allStopCoords: {}, // code -> { lat, lon, name }
   activeBuses: [],   // live bussen over heel Apeldoorn
-  allNetworkLines: [],
   proxyUrl: OVAPI_PROXY_URL,
   map: null,
   mapLayers: { pdok: null, esri: null },
@@ -206,7 +205,7 @@ function renderLineFilters() {
   if (!row) return;
   const activeLines = new Set(state.departures.map(d => d.line));
   const busLines = new Set(state.activeBuses.map(b => b.line));
-  const allLines = Array.from(new Set([...activeLines, ...busLines, ...state.allNetworkLines]))
+  const allLines = Array.from(new Set([...activeLines, ...busLines]))
     .sort((a, b) => a.localeCompare(b, 'nl', { numeric: true }));
 
   row.innerHTML = '';
@@ -286,23 +285,6 @@ function renderDepartures() {
     `;
     listEl.appendChild(row);
   }
-}
-
-async function fetchNetworkLines() {
-  try {
-    const res = await fetch(`${state.proxyUrl}/line/?t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    const data = await res.json();
-    const lines = new Set();
-    for (const k of Object.keys(data)) {
-      const v = data[k];
-      if (v && (v.LineName || '').toLowerCase().includes('apeldoorn') && v.LinePublicNumber) {
-        lines.add(String(v.LinePublicNumber));
-      }
-    }
-    state.allNetworkLines = Array.from(lines);
-    renderLineFilters();
-  } catch (e) {}
 }
 
 async function fetchAllApeldoornLive() {
@@ -437,7 +419,6 @@ document.addEventListener('DOMContentLoaded', () => {
   renderQuickStops();
   renderStopSelect();
   selectStop('Apd');
-  fetchNetworkLines();
 
   setInterval(() => {
     const el = document.getElementById('clockDisp');
