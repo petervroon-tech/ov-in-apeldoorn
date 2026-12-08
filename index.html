@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>OV in Apeldoorn</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">OV APELDOORN</span>
+      <h1>OV in Apeldoorn</h1>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnOpenHelp" class="btn-pill" type="button">💡 Info</button>
+      <button id="btnRefreshApp" class="version-pill" type="button" title="Tik om nieuwste versie te laden">
+        <span id="versionBadge" class="version-pill-text">v1.0.0 (#1)</span> 🔄
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero-card">
+      <div class="hero-head">
+        <h2>OV in Apeldoorn</h2>
+        <span class="pill-tag green">✓ Altijd Actueel</span>
+      </div>
+      <p>Zelfstandige mobiel-eerst webapp voor het openbaar vervoer in Apeldoorn (buslijnen, station Apeldoorn, De Maten, Osseveld en regio), gebouwd volgens alle AGENTS.md standaarden.</p>
+      <div class="quick-pills">
+        <span class="pill-tag cyan">🚌 Stads- &amp; Streekbussen</span>
+        <span class="pill-tag cyan">🚆 Station Apeldoorn</span>
+        <span class="pill-tag cyan">🕒 Actuele Vertrektijden</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- Help & Info Modal (AGENTS.md §2) -->
+  <div id="helpModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="helpTitle">💡 OV in Apeldoorn — Info &amp; Versie</h2>
+          <div class="modal-badges">
+            <span id="helpVersionBadge" class="pill-tag cyan">v1.0.0 Build 1</span>
+            <span class="pill-tag green">✓ Altijd Actueel</span>
+          </div>
+        </div>
+        <button id="btnCloseHelp" class="btn-close" type="button" aria-label="Sluiten">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Deze app draait volledig online via GitHub Pages met automatische 2-stage CI/CD deployment, donkere glassmorphism-stijl en directe versiecontrole.</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
