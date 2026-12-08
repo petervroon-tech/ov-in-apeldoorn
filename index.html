@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>OV in Apeldoorn — Live Busradar &amp; Bustijden</title>
+  <title>OV in Apeldoorn — Alleen Live Bussen</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="./style.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -23,31 +23,33 @@
   </header>
 
   <main class="container">
-    <!-- 1. LIVE SATELLIETKAART MET ALLE RIJDENDE BUSSEN -->
+    <!-- 1. LIVE SATELLIETKAART (ALLEEN LIVE BUSSEN) -->
     <section class="glass-card map-card">
       <div class="board-head">
         <div class="map-title-wrap">
-          <h3>🛰️ Live Busradar Apeldoorn (Echte Satellietbeelden)</h3>
+          <h3>🛰️ Live Bussen in Apeldoorn</h3>
           <span id="liveBusesPill" class="pill-tag cyan">⏳ Scannen...</span>
         </div>
         <div class="layer-btns">
+          <button id="btnUseGps" class="btn-primary-pill" type="button">📍 Mijn GPS</button>
           <button id="btnLayerPdok" class="line-chip active" type="button">PDOK 25cm</button>
-          <button id="btnLayerEsri" class="line-chip" type="button">Esri Satelliet</button>
+          <button id="btnLayerEsri" class="line-chip" type="button">Esri</button>
         </div>
       </div>
 
       <div id="apeldoornMap" class="map-box"></div>
 
       <div class="legend-bar">
+        <span id="gpsStatusPill" class="pill-tag muted">📍 GPS uit</span>
+        <span id="clockDisp" class="mono-clock">00:00:00</span>
         <span class="legend-item"><i class="dot dot-green"></i> Op tijd</span>
         <span class="legend-item"><i class="dot dot-cyan"></i> Te vroeg</span>
         <span class="legend-item"><i class="dot dot-orange"></i> Te laat (&lt;5m)</span>
-        <span class="legend-item"><i class="dot dot-red"></i> Te laat (5m+) / Uitval</span>
-        <span class="legend-item"><i class="dot dot-stop"></i> Bushalte</span>
+        <span class="legend-item"><i class="dot dot-red"></i> Te laat (5m+)</span>
       </div>
     </section>
 
-    <!-- 2. GEVOLGDE BUS SPOTLIGHT (Zichtbaar zodra je een bus volgt) -->
+    <!-- 2. GEVOLGDE BUS SPOTLIGHT -->
     <section id="followBusCard" class="glass-card follow-card" style="display:none;">
       <div class="board-head">
         <h3 id="followBusTitle">🛰️ Gevolgde Bus</h3>
@@ -56,56 +58,22 @@
       <div id="followBusBody" class="follow-body"></div>
     </section>
 
-    <!-- 3. DASHBOARD GRID: LIVE RIJDENDE BUSSEN + VERTREKTIJDEN -->
-    <div class="dashboard-grid">
-      <!-- Links: Alle actieve bussen in Apeldoorn om te volgen -->
-      <section class="glass-card">
-        <div class="board-head">
-          <h3>🚌 Live Bussen in Apeldoorn</h3>
+    <!-- 3. ALLEEN LIVE RIJDENDE BUSSEN -->
+    <section class="glass-card">
+      <div class="board-head">
+        <h3>🚌 Live Rijdende Bussen</h3>
+        <div class="head-actions">
           <span id="activeBusesCountPill" class="pill-tag muted">0 live</span>
+          <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
         </div>
-        <div id="activeBusesList" class="departures-list">
-          <div class="empty-msg">Live OVapi-scan wordt gestart...</div>
-        </div>
-      </section>
+      </div>
 
-      <!-- Rechts: Halte-vertrektijden + Zoeken -->
-      <section class="glass-card">
-        <div class="card-head">
-          <div>
-            <h2 id="selectedStopTitle">🚏 Apeldoorn — Station / Centrum</h2>
-            <div class="sub-row">
-              <span id="liveStatusPill" class="pill-tag cyan">⏳ Verbinden...</span>
-              <span id="gpsStatusPill" class="pill-tag muted">📍 GPS uit</span>
-              <span id="clockDisp" class="mono-clock">00:00:00</span>
-            </div>
-          </div>
-          <div class="head-actions">
-            <button id="btnUseGps" class="btn-primary-pill" type="button">📍 Mijn GPS</button>
-            <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
-          </div>
-        </div>
+      <div id="linesFilterRow" class="lines-filter-row"></div>
 
-        <div id="gpsNearestRow" class="quick-stops" style="display:none;"></div>
-
-        <div class="quick-stops" id="quickStopsRow"></div>
-
-        <div class="search-select-row">
-          <input id="stopSearchInput" class="glass-input" type="search" placeholder="Zoek bushalte in Apeldoorn..." aria-label="Zoek bushalte" />
-          <select id="stopSelect" class="glass-select" aria-label="Kies bushalte in Apeldoorn"></select>
-        </div>
-
-        <div id="linesFilterRow" class="lines-filter-row"></div>
-
-        <div class="board-head">
-          <h3>🕒 Actuele Vertrektijden</h3>
-          <span id="departuresCountPill" class="pill-tag muted">0 ritten</span>
-        </div>
-        <div id="departuresList" class="departures-list">
-          <div class="empty-msg">Live OVapi-gegevens worden opgehaald...</div>
-        </div>
-      </section>
-    </div>
+      <div id="activeBusesList" class="departures-list">
+        <div class="empty-msg">Live OVapi-scan wordt gestart...</div>
+      </div>
+    </section>
   </main>
 
   <!-- Help & Info Modal (AGENTS.md §2) -->
@@ -122,8 +90,8 @@
         <button id="btnCloseHelp" class="btn-close" type="button" aria-label="Sluiten">✕</button>
       </div>
       <div class="modal-body">
-        <p><strong>100% Echte Satellietbeelden &amp; Live OVapi:</strong> Zie direct waar alle bussen in Apeldoorn rijden, of ze op tijd, te vroeg of te laat zijn, en tik op <strong>🎯 Volg</strong> om een bus live op de kaart te volgen.</p>
-        <p>Geen neppe of gesimuleerde bussen: als er 's nachts geen bussen rijden, toont de app eerlijk 0 rijdende bussen.</p>
+        <p><strong>Alleen 100% Live Bussen:</strong> Toont uitsluitend bussen die op dit moment echt in Apeldoorn rijden (status <code>DRIVING</code> / <code>ARRIVED</code> in OVapi), op echte 25cm PDOK-satellietbeelden. Geen lege haltes, geen geplande ritten die nog niet rijden.</p>
+        <p>Tik op <strong>📍 Mijn GPS</strong> om je exacte afstand in meters tot elke live bus te zien, en tik op <strong>🎯 Volg bus</strong> om één bus live te volgen.</p>
       </div>
     </div>
   </div>
