@@ -76,11 +76,17 @@
             <h2 id="selectedStopTitle">🚏 Apeldoorn — Station / Centrum</h2>
             <div class="sub-row">
               <span id="liveStatusPill" class="pill-tag cyan">⏳ Verbinden...</span>
+              <span id="gpsStatusPill" class="pill-tag muted">📍 GPS uit</span>
               <span id="clockDisp" class="mono-clock">00:00:00</span>
             </div>
           </div>
-          <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
+          <div class="head-actions">
+            <button id="btnUseGps" class="btn-primary-pill" type="button">📍 Mijn GPS</button>
+            <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
+          </div>
         </div>
+
+        <div id="gpsNearestRow" class="quick-stops" style="display:none;"></div>
 
         <div class="quick-stops" id="quickStopsRow"></div>
 

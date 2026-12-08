@@ -111,6 +111,7 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
 }
 
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.head-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .card-head h2 { font-size: 1.02rem; font-weight: 850; }
 .sub-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .mono-clock { font-family: var(--font-mono, var(--mono)); font-size: 0.74rem; color: var(--cyan); font-weight: 700; }
@@ -137,6 +138,16 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
 .quick-stop-btn.active, .line-chip.active {
   background: rgba(56, 189, 248, 0.22);
   border-color: var(--cyan);
+  color: #fff;
+}
+.quick-stop-btn.gps-near {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #6ee7b7;
+}
+.quick-stop-btn.gps-near.active {
+  background: rgba(16, 185, 129, 0.3);
+  border-color: var(--green);
   color: #fff;
 }
 

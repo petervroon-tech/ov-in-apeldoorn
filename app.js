@@ -66,6 +66,8 @@ const state = {
   tripRoutes: {}, // tripKey -> array of stops sorted by time
   followTripKey: null,
   followedBusLast: null,
+  userGps: null,
+  gpsMarker: null,
   proxyUrl: OVAPI_PROXY_URL,
   map: null,
   mapLayers: { pdok: null, esri: null },
@@ -92,6 +94,116 @@ function getMinutesUntil(isoStr) {
   const t = new Date(isoStr).getTime();
   if (Number.isNaN(t)) return null;
   return Math.round((t - Date.now()) / 60000);
+}
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function formatDist(meters) {
+  if (meters === null || meters === undefined) return '';
+  return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
+function getStopDistanceMeters(code) {
+  if (!state.userGps) return null;
+  const c = state.allStopCoords[code];
+  if (!c || !c.lat || !c.lon) return null;
+  return haversineMeters(state.userGps.lat, state.userGps.lon, c.lat, c.lon);
+}
+
+function renderGpsNearestStops(autoSelect = false) {
+  const row = document.getElementById('gpsNearestRow');
+  if (!row) return;
+  if (!state.userGps || Object.keys(state.allStopCoords).length === 0) {
+    row.style.display = 'none';
+    return;
+  }
+
+  const ranked = Object.keys(state.allStopCoords)
+    .map(code => ({
+      code,
+      name: state.allStopCoords[code].name,
+      distM: haversineMeters(state.userGps.lat, state.userGps.lon, state.allStopCoords[code].lat, state.allStopCoords[code].lon)
+    }))
+    .sort((a, b) => a.distM - b.distM)
+    .slice(0, 3);
+
+  if (ranked.length === 0) {
+    row.style.display = 'none';
+    return;
+  }
+
+  row.style.display = 'flex';
+  row.innerHTML = '';
+  for (const s of ranked) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'quick-stop-btn gps-near' + (state.selectedStopCode === s.code ? ' active' : '');
+    btn.textContent = `📍 ${s.name} · ${formatDist(s.distM)}`;
+    btn.addEventListener('click', () => selectStop(s.code));
+    row.appendChild(btn);
+  }
+
+  if (autoSelect && ranked[0] && ranked[0].code !== state.selectedStopCode) {
+    selectStop(ranked[0].code);
+  }
+}
+
+function requestUserGps(autoSelectNearest = true) {
+  const gpsPill = document.getElementById('gpsStatusPill');
+  if (!('geolocation' in navigator)) {
+    if (gpsPill) {
+      gpsPill.className = 'pill-tag red';
+      gpsPill.textContent = '✕ Geen GPS beschikbaar';
+    }
+    return;
+  }
+  if (gpsPill) {
+    gpsPill.className = 'pill-tag cyan';
+    gpsPill.textContent = '⏳ GPS bepalen...';
+  }
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      state.userGps = {
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        acc: Math.round(pos.coords.accuracy || 0)
+      };
+      if (gpsPill) {
+        gpsPill.className = 'pill-tag green';
+        gpsPill.textContent = `📍 GPS ±${state.userGps.acc} m`;
+      }
+      if (state.map) {
+        if (state.gpsMarker) state.map.removeLayer(state.gpsMarker);
+        state.gpsMarker = L.circleMarker([state.userGps.lat, state.userGps.lon], {
+          radius: 8,
+          color: '#ffffff',
+          weight: 2.5,
+          fillColor: '#38bdf8',
+          fillOpacity: 1
+        }).addTo(state.map);
+        state.gpsMarker.bindTooltip(`📍 Jouw GPS (±${state.userGps.acc} m)`, { direction: 'top' });
+        state.map.setView([state.userGps.lat, state.userGps.lon], 14);
+      }
+      renderGpsNearestStops(autoSelectNearest);
+      renderActiveBusesList();
+    },
+    () => {
+      if (gpsPill) {
+        gpsPill.className = 'pill-tag red';
+        gpsPill.textContent = '✕ GPS geweigerd/mislukt';
+      }
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+  );
 }
 
 function formatBusStatus(b) {
@@ -307,6 +419,8 @@ function renderActiveBusesList() {
   for (const b of ordered) {
     const st = formatBusStatus(b);
     const isFollowed = state.followTripKey === b.tripKey;
+    const distM = getStopDistanceMeters(b.stopCode);
+    const distStr = distM !== null ? ` (${formatDist(distM)})` : '';
     const row = document.createElement('div');
     row.className = `dep-row ${st.rowClass}${isFollowed ? ' following' : ''}`;
     row.innerHTML = `
@@ -314,11 +428,14 @@ function renderActiveBusesList() {
         <span class="line-badge">${b.line}</span>
         <div class="dep-dest-wrap">
           <div class="dep-dest">${b.destination}</div>
-          <div class="dep-meta">Bij: ${b.platform} &bull; ${b.operator}</div>
+          <div class="dep-meta">${b.platform}${distStr} &bull; ${b.operator}</div>
         </div>
       </div>
       <div class="dep-right">
-        <span class="dep-time${b.cancelled ? ' strike' : ''}">${b.expectedTime}</span>
+        <div class="dep-time-row">
+          <span class="dep-time${b.cancelled ? ' strike' : ''}">${b.targetTime}</span>
+          <span class="delay-badge ${st.pillClass}">${b.cancelled ? 'Vervalt' : (b.delayMin > 0 ? `+${b.delayMin}` : (b.delayMin < 0 ? `${b.delayMin}` : '✓'))}</span>
+        </div>
         <span class="pill-tag ${st.pillClass}">${st.label}</span>
         <button type="button" class="btn-follow-bus${isFollowed ? ' active' : ''}">${isFollowed ? '🛰️ Volgt' : '🎯 Volg bus'}</button>
       </div>
@@ -563,6 +680,7 @@ async function fetchAllApeldoornLive() {
     }
 
     renderFollowSpotlight();
+    renderGpsNearestStops(false);
     renderLineFilters();
     renderActiveBusesList();
     renderDepartures();
@@ -582,8 +700,11 @@ function selectStop(code) {
   state.selectedLine = 'ALL';
   const stop = APELDOORN_STOPS.find(s => s.code === code);
   const titleEl = document.getElementById('selectedStopTitle');
-  if (titleEl && stop) titleEl.textContent = `🚏 Apeldoorn — ${stop.name}`;
+  const distM = getStopDistanceMeters(code);
+  const distSuffix = distM !== null ? ` · ${formatDist(distM)}` : '';
+  if (titleEl && stop) titleEl.textContent = `🚏 Apeldoorn — ${stop.name}${distSuffix}`;
   renderQuickStops();
+  renderGpsNearestStops(false);
   const sel = document.getElementById('stopSelect');
   if (sel) sel.value = code;
 
@@ -616,7 +737,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('stopSelect').addEventListener('change', (e) => {
     selectStop(e.target.value);
   });
+  document.getElementById('btnUseGps').addEventListener('click', () => requestUserGps(true));
   document.getElementById('btnRefreshNow').addEventListener('click', fetchAllApeldoornLive);
+
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+      if (p.state === 'granted') requestUserGps(true);
+    }).catch(() => {});
+  }
   document.getElementById('btnStopFollow').addEventListener('click', () => {
     if (state.followTripKey) toggleFollowBus(state.followTripKey);
   });
