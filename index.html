@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>OV in Apeldoorn</title>
+  <title>OV in Apeldoorn — Live Bustijden &amp; Lijnen</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -13,6 +13,7 @@
       <h1>OV in Apeldoorn</h1>
     </div>
     <div class="topbar-actions">
+      <button id="btnOpenProxy" class="btn-pill" type="button" title="Live OVapi Proxy instellen">⚙️ Proxy</button>
       <button id="btnOpenHelp" class="btn-pill" type="button">💡 Info</button>
       <button id="btnRefreshApp" class="version-pill" type="button" title="Tik om nieuwste versie te laden">
         <span id="versionBadge" class="version-pill-text">v1.0.0 (#1)</span> 🔄
@@ -21,19 +22,66 @@
   </header>
 
   <main class="container">
-    <section class="hero-card">
-      <div class="hero-head">
-        <h2>OV in Apeldoorn</h2>
-        <span class="pill-tag green">✓ Altijd Actueel</span>
+    <!-- Halte & Zoekkaart -->
+    <section class="glass-card controls-card">
+      <div class="card-head">
+        <div>
+          <h2 id="selectedStopTitle">🚌 Apeldoorn — Station / Centrum</h2>
+          <div class="sub-row">
+            <span id="liveStatusPill" class="pill-tag cyan">⏳ Verbinden...</span>
+            <span id="clockDisp" class="mono-clock">00:00:00</span>
+          </div>
+        </div>
+        <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
       </div>
-      <p>Zelfstandige mobiel-eerst webapp voor het openbaar vervoer in Apeldoorn (buslijnen, station Apeldoorn, De Maten, Osseveld en regio), gebouwd volgens alle AGENTS.md standaarden.</p>
-      <div class="quick-pills">
-        <span class="pill-tag cyan">🚌 Stads- &amp; Streekbussen</span>
-        <span class="pill-tag cyan">🚆 Station Apeldoorn</span>
-        <span class="pill-tag cyan">🕒 Actuele Vertrektijden</span>
+
+      <div class="quick-stops" id="quickStopsRow"></div>
+
+      <div class="search-select-row">
+        <input id="stopSearchInput" class="glass-input" type="search" placeholder="Zoek bushalte in Apeldoorn..." aria-label="Zoek bushalte" />
+        <select id="stopSelect" class="glass-select" aria-label="Kies bushalte in Apeldoorn"></select>
+      </div>
+
+      <!-- Lijnen filter -->
+      <div id="linesFilterRow" class="lines-filter-row"></div>
+    </section>
+
+    <!-- Live Vertrektijden Bord -->
+    <section class="glass-card board-card">
+      <div class="board-head">
+        <h3>🕒 Actuele Vertrektijden (Live, Vertraging &amp; Uitval)</h3>
+        <span id="departuresCountPill" class="pill-tag muted">0 ritten</span>
+      </div>
+      <div id="departuresList" class="departures-list">
+        <div class="empty-msg">Live OVapi-gegevens worden opgehaald...</div>
       </div>
     </section>
   </main>
+
+  <!-- Live Proxy Modal (Cloudflare Worker voor HTTPS/CORS naar v0.ovapi.nl) -->
+  <div id="proxyModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="proxyTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="proxyTitle">⚙️ Live OVapi Proxy (HTTPS / CORS)</h2>
+          <div class="modal-badges">
+            <span class="pill-tag cyan">Gratis via Cloudflare Workers</span>
+          </div>
+        </div>
+        <button id="btnCloseProxy" class="btn-close" type="button" aria-label="Sluiten">✕</button>
+      </div>
+      <div class="modal-body">
+        <p>Omdat <code>v0.ovapi.nl</code> alleen op <code>http://</code> zonder CORS draait, heb je een gratis Cloudflare Worker nodig die verzoeken doorstuurt naar <code>http://v0.ovapi.nl</code>.</p>
+        <label class="field-lbl" for="proxyUrlInput">Jouw Cloudflare Worker URL:</label>
+        <input id="proxyUrlInput" class="glass-input" type="url" placeholder="https://ovapi-proxy.jouwnaam.workers.dev" />
+        <div class="modal-actions">
+          <button id="btnSaveProxy" class="btn-primary-pill" type="button">💾 Opslaan &amp; Verbinden</button>
+          <button id="btnCopyWorkerCode" class="btn-pill" type="button">📋 Kopieer Worker-code</button>
+        </div>
+        <pre id="workerCodePreview" class="code-box"></pre>
+      </div>
+    </div>
+  </div>
 
   <!-- Help & Info Modal (AGENTS.md §2) -->
   <div id="helpModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
@@ -49,7 +97,8 @@
         <button id="btnCloseHelp" class="btn-close" type="button" aria-label="Sluiten">✕</button>
       </div>
       <div class="modal-body">
-        <p>Deze app draait volledig online via GitHub Pages met automatische 2-stage CI/CD deployment, donkere glassmorphism-stijl en directe versiecontrole.</p>
+        <p><strong>100% Live Bussen in Apeldoorn:</strong> Toont realtime vertrektijden, exacte vertragingen (<code>+min</code>) en geannuleerde ritten (<code>GEANNULEERD</code>) voor alle 51 bushaltes en buslijnen in Apeldoorn via OVapi.</p>
+        <p>Ververst automatisch elke 15 seconden. Tik op een lijnnummer om op één buslijn te filteren.</p>
       </div>
     </div>
   </div>
