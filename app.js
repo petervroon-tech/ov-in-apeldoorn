@@ -1,4 +1,4 @@
-// OV in Apeldoorn — 100% Live Bussen, Vertragingen, Uitval & Echte Satellietbeelden
+// OV in Apeldoorn — 100% Live Bussen, Op Tijd / Te Vroeg / Te Laat, Volgmodus & Satellietbeelden
 
 const APELDOORN_STOPS = [
   { code: 'Apd', name: 'Station Apeldoorn (Centrum)' },
@@ -61,8 +61,10 @@ const state = {
   selectedStopCode: 'Apd',
   selectedLine: 'ALL',
   departures: [],
-  allStopCoords: {}, // code -> { lat, lon, name }
-  activeBuses: [],   // live bussen over heel Apeldoorn
+  allStopCoords: {},
+  activeBuses: [],
+  followTripKey: null,
+  followedBusLast: null,
   proxyUrl: OVAPI_PROXY_URL,
   map: null,
   mapLayers: { pdok: null, esri: null },
@@ -88,6 +90,29 @@ function getMinutesUntil(isoStr) {
   const t = new Date(isoStr).getTime();
   if (Number.isNaN(t)) return null;
   return Math.round((t - Date.now()) / 60000);
+}
+
+function formatBusStatus(b) {
+  if (b.cancelled) {
+    return { label: '✕ GEANNULEERD', pillClass: 'red', markerClass: 'cancelled', rowClass: 'cancelled' };
+  }
+  if (b.delayMin < 0) {
+    return {
+      label: `⚡ ${Math.abs(b.delayMin)} min te vroeg`,
+      pillClass: 'cyan',
+      markerClass: 'early',
+      rowClass: ''
+    };
+  }
+  if (b.delayMin === 0) {
+    return { label: '✓ Op tijd', pillClass: 'green', markerClass: 'ontime', rowClass: '' };
+  }
+  return {
+    label: `+${b.delayMin} min te laat`,
+    pillClass: b.delayMin >= 5 ? 'red' : 'gold',
+    markerClass: b.delayMin >= 5 ? 'late-major' : 'late-minor',
+    rowClass: 'delayed'
+  };
 }
 
 async function loadVersion() {
@@ -118,6 +143,64 @@ function initMap() {
   );
 }
 
+function toggleFollowBus(tripKey, busObj = null) {
+  if (state.followTripKey === tripKey) {
+    state.followTripKey = null;
+    state.followedBusLast = null;
+  } else {
+    state.followTripKey = tripKey;
+    if (busObj) state.followedBusLast = busObj;
+    const found = state.activeBuses.find(b => b.tripKey === tripKey) || busObj;
+    if (found && state.map && found.lat && found.lon) {
+      state.map.setView([found.lat, found.lon], Math.max(state.map.getZoom(), 14));
+    }
+  }
+  renderFollowSpotlight();
+  renderActiveBusesList();
+  renderDepartures();
+  renderMapMarkers();
+}
+
+function renderFollowSpotlight() {
+  const card = document.getElementById('followBusCard');
+  const titleEl = document.getElementById('followBusTitle');
+  const bodyEl = document.getElementById('followBusBody');
+  if (!card || !bodyEl) return;
+
+  if (!state.followTripKey) {
+    card.style.display = 'none';
+    return;
+  }
+
+  const liveBus = state.activeBuses.find(b => b.tripKey === state.followTripKey) || state.followedBusLast;
+  if (!liveBus) {
+    card.style.display = 'none';
+    return;
+  }
+
+  state.followedBusLast = liveBus;
+  card.style.display = 'flex';
+  const st = formatBusStatus(liveBus);
+  const stillLive = state.activeBuses.some(b => b.tripKey === state.followTripKey);
+
+  if (titleEl) {
+    titleEl.textContent = `🛰️ Volgt Lijn ${liveBus.line} ➔ ${liveBus.destination}`;
+  }
+
+  const etaStr = liveBus.cancelled
+    ? 'Rit vervalt'
+    : (liveBus.etaMin !== null ? (liveBus.etaMin <= 0 ? 'Nu bij halte' : `Over ${liveBus.etaMin} min`) : '-');
+
+  bodyEl.innerHTML = `
+    <div class="follow-grid">
+      <div class="follow-cell"><span class="follow-lbl">Status</span><span class="follow-val"><span class="pill-tag ${st.pillClass}">${st.label}</span></span></div>
+      <div class="follow-cell"><span class="follow-lbl">Volgende halte</span><span class="follow-val">${liveBus.platform}</span></div>
+      <div class="follow-cell"><span class="follow-lbl">Verwacht / Gepland</span><span class="follow-val">${liveBus.expectedTime} (${liveBus.targetTime})</span></div>
+      <div class="follow-cell"><span class="follow-lbl">Aankomst / Vervoerder</span><span class="follow-val">${etaStr} &bull; ${liveBus.operator}${stillLive ? '' : ' (rit afgerond)'}</span></div>
+    </div>
+  `;
+}
+
 function renderMapMarkers() {
   if (!state.map || typeof L === 'undefined') return;
 
@@ -130,9 +213,9 @@ function renderMapMarkers() {
     const sc = state.allStopCoords[code];
     const isSelected = code === state.selectedStopCode;
     const stopDot = L.circleMarker([sc.lat, sc.lon], {
-      radius: isSelected ? 7 : 4.5,
-      color: isSelected ? '#ffc917' : '#38bdf8',
-      weight: isSelected ? 2.5 : 1,
+      radius: isSelected ? 6.5 : 4,
+      color: isSelected ? '#ffc917' : '#ffffff',
+      weight: isSelected ? 2 : 1,
       fillColor: isSelected ? '#ffc917' : '#0ea5e9',
       fillOpacity: 0.75
     }).addTo(state.map);
@@ -146,24 +229,69 @@ function renderMapMarkers() {
     : state.activeBuses.filter(b => b.line === state.selectedLine);
 
   for (const b of visibleBuses) {
-    const color = b.cancelled ? '#ef4444' : (b.delayMin > 0 ? '#f59e0b' : '#10b981');
-    const busMarker = L.circleMarker([b.lat, b.lon], {
-      radius: 9,
-      color: '#ffffff',
-      weight: 2,
-      fillColor: color,
-      fillOpacity: 0.96
-    }).addTo(state.map);
-
-    const statusStr = b.cancelled
-      ? '✕ GEANNULEERD'
-      : (b.delayMin > 0 ? `+${b.delayMin} min te laat` : '✓ Op tijd');
+    const st = formatBusStatus(b);
+    const isFollowed = state.followTripKey === b.tripKey;
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="bus-map-pill ${st.markerClass}${isFollowed ? ' followed' : ''}">${b.line}</div>`,
+      iconSize: [34, 22],
+      iconAnchor: [17, 11]
+    });
+    const busMarker = L.marker([b.lat, b.lon], { icon, zIndexOffset: isFollowed ? 1000 : 100 }).addTo(state.map);
     busMarker.bindTooltip(
-      `🚌 Lijn ${b.line} ➔ ${b.destination} (${b.expectedTime} · ${statusStr})`,
+      `🚌 Lijn ${b.line} ➔ ${b.destination} | ${b.platform} (${b.expectedTime} · ${st.label})`,
       { direction: 'top' }
     );
-    busMarker.on('click', () => selectStop(b.stopCode));
+    busMarker.on('click', () => toggleFollowBus(b.tripKey, b));
     state.busMarkers.push(busMarker);
+  }
+}
+
+function renderActiveBusesList() {
+  const listEl = document.getElementById('activeBusesList');
+  const countEl = document.getElementById('activeBusesCountPill');
+  if (!listEl) return;
+
+  const visible = state.selectedLine === 'ALL'
+    ? state.activeBuses
+    : state.activeBuses.filter(b => b.line === state.selectedLine);
+
+  if (countEl) countEl.textContent = `${visible.length} live`;
+
+  if (visible.length === 0) {
+    listEl.innerHTML = `<div class="empty-msg">Op dit moment rijden er geen bussen in Apeldoorn op deze selectie (buiten dienstregeling).</div>`;
+    return;
+  }
+
+  // Gevolgde bus altijd bovenaan zetten
+  const ordered = [...visible].sort((a, b) => {
+    if (a.tripKey === state.followTripKey) return -1;
+    if (b.tripKey === state.followTripKey) return 1;
+    return a.sortMs - b.sortMs;
+  });
+
+  listEl.innerHTML = '';
+  for (const b of ordered) {
+    const st = formatBusStatus(b);
+    const isFollowed = state.followTripKey === b.tripKey;
+    const row = document.createElement('div');
+    row.className = `dep-row ${st.rowClass}${isFollowed ? ' following' : ''}`;
+    row.innerHTML = `
+      <div class="dep-left">
+        <span class="line-badge">${b.line}</span>
+        <div class="dep-dest-wrap">
+          <div class="dep-dest">${b.destination}</div>
+          <div class="dep-meta">Bij: ${b.platform} &bull; ${b.operator}</div>
+        </div>
+      </div>
+      <div class="dep-right">
+        <span class="dep-time${b.cancelled ? ' strike' : ''}">${b.expectedTime}</span>
+        <span class="pill-tag ${st.pillClass}">${st.label}</span>
+        <button type="button" class="btn-follow-bus${isFollowed ? ' active' : ''}">${isFollowed ? '🛰️ Volgt' : '🎯 Volg bus'}</button>
+      </div>
+    `;
+    row.querySelector('.btn-follow-bus').addEventListener('click', () => toggleFollowBus(b.tripKey, b));
+    listEl.appendChild(row);
   }
 }
 
@@ -212,10 +340,11 @@ function renderLineFilters() {
   const allBtn = document.createElement('button');
   allBtn.type = 'button';
   allBtn.className = 'line-chip' + (state.selectedLine === 'ALL' ? ' active' : '');
-  allBtn.textContent = `Alle lijnen (${state.departures.length})`;
+  allBtn.textContent = `Alle live lijnen (${allLines.length})`;
   allBtn.addEventListener('click', () => {
     state.selectedLine = 'ALL';
     renderLineFilters();
+    renderActiveBusesList();
     renderDepartures();
     renderMapMarkers();
   });
@@ -230,6 +359,7 @@ function renderLineFilters() {
     btn.addEventListener('click', () => {
       state.selectedLine = ln;
       renderLineFilters();
+      renderActiveBusesList();
       renderDepartures();
       renderMapMarkers();
     });
@@ -249,21 +379,16 @@ function renderDepartures() {
   if (countEl) countEl.textContent = `${visible.length} ritten`;
 
   if (visible.length === 0) {
-    listEl.innerHTML = `<div class="empty-msg">Op dit moment geen actuele busritten gevonden voor deze halte/lijn (buiten dienstregeling of geen aankomende ritten).</div>`;
+    listEl.innerHTML = `<div class="empty-msg">Op dit moment geen actuele busritten gevonden voor deze halte/lijn (buiten dienstregeling).</div>`;
     return;
   }
 
   listEl.innerHTML = '';
   for (const d of visible) {
+    const st = formatBusStatus(d);
+    const isFollowed = state.followTripKey === d.tripKey;
     const row = document.createElement('div');
-    row.className = 'dep-row' + (d.cancelled ? ' cancelled' : (d.delayMin > 0 ? ' delayed' : ''));
-
-    let statusPill = `<span class="pill-tag green">✓ Op tijd</span>`;
-    if (d.cancelled) {
-      statusPill = `<span class="pill-tag red">✕ GEANNULEERD</span>`;
-    } else if (d.delayMin > 0) {
-      statusPill = `<span class="pill-tag ${d.delayMin >= 5 ? 'red' : 'gold'}">+${d.delayMin} min te laat</span>`;
-    }
+    row.className = `dep-row ${st.rowClass}${isFollowed ? ' following' : ''}`;
 
     const etaText = d.cancelled
       ? 'Rit vervalt'
@@ -279,10 +404,12 @@ function renderDepartures() {
       </div>
       <div class="dep-right">
         <span class="dep-time${d.cancelled ? ' strike' : ''}">${d.expectedTime}</span>
-        ${statusPill}
+        <span class="pill-tag ${st.pillClass}">${st.label}</span>
         <span class="dep-eta">${etaText}</span>
+        <button type="button" class="btn-follow-bus${isFollowed ? ' active' : ''}">${isFollowed ? '🛰️ Volgt' : '🎯 Volg'}</button>
       </div>
     `;
+    row.querySelector('.btn-follow-bus').addEventListener('click', () => toggleFollowBus(d.tripKey, d));
     listEl.appendChild(row);
   }
 }
@@ -334,12 +461,18 @@ async function fetchAllApeldoornLive() {
           const sortMs = new Date(expectedIso || targetIso).getTime() || 0;
           const delayMin = getMinutesDiff(targetIso, expectedIso);
           const cancelled = p.TripStopStatus === 'CANCEL';
+          const line = String(p.LinePublicNumber || p.LinePlanningNumber || '?');
+          const operator = p.DataOwnerCode || 'OV';
+          const tripKey = `${operator}_${line}_${p.JourneyNumber || passKey}`;
           const item = {
             id: passKey,
+            tripKey,
             stopCode,
-            line: String(p.LinePublicNumber || p.LinePlanningNumber || '?'),
+            lat: stopInfo.Latitude,
+            lon: stopInfo.Longitude,
+            line,
             destination: p.DestinationName50 || p.LineName || 'Onbekende bestemming',
-            operator: p.DataOwnerCode || 'OV',
+            operator,
             platform: stopInfo.TimingPointName || tpc,
             targetTime: fmtTime(targetIso),
             expectedTime: fmtTime(expectedIso),
@@ -353,16 +486,10 @@ async function fetchAllApeldoornLive() {
             selectedDepartures.push(item);
           }
 
-          // Live bus op de satellietkaart (ritten binnen -2 tot +35 min in Apeldoorn)
           if (sortMs >= nowMs - 120000 && sortMs <= nowMs + 35 * 60000 && stopInfo.Latitude && stopInfo.Longitude) {
-            const tripKey = `${item.operator}_${item.line}_${p.JourneyNumber || passKey}`;
             const prev = tripMap.get(tripKey);
             if (!prev || sortMs < prev.sortMs) {
-              tripMap.set(tripKey, {
-                ...item,
-                lat: stopInfo.Latitude,
-                lon: stopInfo.Longitude
-              });
+              tripMap.set(tripKey, item);
             }
           }
         }
@@ -371,7 +498,14 @@ async function fetchAllApeldoornLive() {
 
     selectedDepartures.sort((a, b) => a.sortMs - b.sortMs);
     state.departures = selectedDepartures;
-    state.activeBuses = Array.from(tripMap.values());
+    state.activeBuses = Array.from(tripMap.values()).sort((a, b) => a.sortMs - b.sortMs);
+
+    if (state.followTripKey) {
+      const followedLive = state.activeBuses.find(b => b.tripKey === state.followTripKey);
+      if (followedLive && state.map && followedLive.lat && followedLive.lon) {
+        state.map.panTo([followedLive.lat, followedLive.lon]);
+      }
+    }
 
     if (pill) {
       pill.className = 'pill-tag green';
@@ -384,7 +518,9 @@ async function fetchAllApeldoornLive() {
         : '🌙 0 actieve bussen (nacht/rust)';
     }
 
+    renderFollowSpotlight();
     renderLineFilters();
+    renderActiveBusesList();
     renderDepartures();
     renderMapMarkers();
   } catch (err) {
@@ -392,6 +528,7 @@ async function fetchAllApeldoornLive() {
       pill.className = 'pill-tag red';
       pill.textContent = '✕ OVapi niet bereikbaar';
     }
+    renderActiveBusesList();
     renderDepartures();
   }
 }
@@ -401,13 +538,13 @@ function selectStop(code) {
   state.selectedLine = 'ALL';
   const stop = APELDOORN_STOPS.find(s => s.code === code);
   const titleEl = document.getElementById('selectedStopTitle');
-  if (titleEl && stop) titleEl.textContent = `🚌 Apeldoorn — ${stop.name}`;
+  if (titleEl && stop) titleEl.textContent = `🚏 Apeldoorn — ${stop.name}`;
   renderQuickStops();
   const sel = document.getElementById('stopSelect');
   if (sel) sel.value = code;
 
   const coord = state.allStopCoords[code];
-  if (state.map && coord) {
+  if (state.map && coord && !state.followTripKey) {
     state.map.panTo([coord.lat, coord.lon]);
   }
   fetchAllApeldoornLive();
@@ -436,6 +573,9 @@ document.addEventListener('DOMContentLoaded', () => {
     selectStop(e.target.value);
   });
   document.getElementById('btnRefreshNow').addEventListener('click', fetchAllApeldoornLive);
+  document.getElementById('btnStopFollow').addEventListener('click', () => {
+    if (state.followTripKey) toggleFollowBus(state.followTripKey);
+  });
 
   document.getElementById('btnLayerPdok').addEventListener('click', (e) => {
     if (!state.map) return;
