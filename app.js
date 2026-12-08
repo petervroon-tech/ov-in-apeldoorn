@@ -55,29 +55,13 @@ const APELDOORN_STOPS = [
 ];
 
 const QUICK_STOP_CODES = ['Apd', '50103', '500002', '50072', '200001', '1600002'];
-const STORAGE_PROXY_KEY = 'ov_apeldoorn_proxy_url';
-
-const WORKER_SNIPPET = `export default {
-  async fetch(request) {
-    const url = new URL(request.url);
-    const target = 'http://v0.ovapi.nl' + url.pathname + url.search;
-    const resp = await fetch(target);
-    const body = await resp.text();
-    return new Response(body, {
-      status: resp.status,
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Access-Control-Allow-Origin': '*'
-      }
-    });
-  }
-};`;
+const OVAPI_PROXY_URL = 'https://ov-apeldoorn.petervroon.workers.dev';
 
 const state = {
   selectedStopCode: 'Apd',
   selectedLine: 'ALL',
   departures: [],
-  proxyUrl: (localStorage.getItem(STORAGE_PROXY_KEY) || '').replace(/\/+$/, '')
+  proxyUrl: OVAPI_PROXY_URL
 };
 
 function fmtTime(isoStr) {
@@ -345,30 +329,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btnOpenHelp').addEventListener('click', () => helpModal.classList.add('open'));
   document.getElementById('btnCloseHelp').addEventListener('click', () => helpModal.classList.remove('open'));
   helpModal.addEventListener('click', (e) => { if (e.target === helpModal) helpModal.classList.remove('open'); });
-
-  const proxyModal = document.getElementById('proxyModal');
-  const proxyInput = document.getElementById('proxyUrlInput');
-  document.getElementById('workerCodePreview').textContent = WORKER_SNIPPET;
-  document.getElementById('btnOpenProxy').addEventListener('click', () => {
-    proxyInput.value = state.proxyUrl;
-    proxyModal.classList.add('open');
-  });
-  document.getElementById('btnCloseProxy').addEventListener('click', () => proxyModal.classList.remove('open'));
-  proxyModal.addEventListener('click', (e) => { if (e.target === proxyModal) proxyModal.classList.remove('open'); });
-
-  document.getElementById('btnSaveProxy').addEventListener('click', () => {
-    state.proxyUrl = proxyInput.value.trim().replace(/\/+$/, '');
-    localStorage.setItem(STORAGE_PROXY_KEY, state.proxyUrl);
-    proxyModal.classList.remove('open');
-    fetchLiveDepartures();
-  });
-  document.getElementById('btnCopyWorkerCode').addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(WORKER_SNIPPET);
-      document.getElementById('btnCopyWorkerCode').textContent = '✓ Gekopieerd';
-      setTimeout(() => { document.getElementById('btnCopyWorkerCode').textContent = '📋 Kopieer Worker-code'; }, 1500);
-    } catch (e) {}
-  });
 
   document.getElementById('btnRefreshApp').addEventListener('click', () => {
     window.location.replace(`./?t=${Date.now()}`);

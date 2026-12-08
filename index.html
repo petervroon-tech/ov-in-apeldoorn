@@ -13,7 +13,6 @@
       <h1>OV in Apeldoorn</h1>
     </div>
     <div class="topbar-actions">
-      <button id="btnOpenProxy" class="btn-pill" type="button" title="Live OVapi Proxy instellen">⚙️ Proxy</button>
       <button id="btnOpenHelp" class="btn-pill" type="button">💡 Info</button>
       <button id="btnRefreshApp" class="version-pill" type="button" title="Tik om nieuwste versie te laden">
         <span id="versionBadge" class="version-pill-text">v1.0.0 (#1)</span> 🔄
@@ -57,31 +56,6 @@
       </div>
     </section>
   </main>
-
-  <!-- Live Proxy Modal (Cloudflare Worker voor HTTPS/CORS naar v0.ovapi.nl) -->
-  <div id="proxyModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="proxyTitle">
-    <div class="modal-card">
-      <div class="modal-head">
-        <div>
-          <h2 id="proxyTitle">⚙️ Live OVapi Proxy (HTTPS / CORS)</h2>
-          <div class="modal-badges">
-            <span class="pill-tag cyan">Gratis via Cloudflare Workers</span>
-          </div>
-        </div>
-        <button id="btnCloseProxy" class="btn-close" type="button" aria-label="Sluiten">✕</button>
-      </div>
-      <div class="modal-body">
-        <p>Omdat <code>v0.ovapi.nl</code> alleen op <code>http://</code> zonder CORS draait, heb je een gratis Cloudflare Worker nodig die verzoeken doorstuurt naar <code>http://v0.ovapi.nl</code>.</p>
-        <label class="field-lbl" for="proxyUrlInput">Jouw Cloudflare Worker URL:</label>
-        <input id="proxyUrlInput" class="glass-input" type="url" placeholder="https://ovapi-proxy.jouwnaam.workers.dev" />
-        <div class="modal-actions">
-          <button id="btnSaveProxy" class="btn-primary-pill" type="button">💾 Opslaan &amp; Verbinden</button>
-          <button id="btnCopyWorkerCode" class="btn-pill" type="button">📋 Kopieer Worker-code</button>
-        </div>
-        <pre id="workerCodePreview" class="code-box"></pre>
-      </div>
-    </div>
-  </div>
 
   <!-- Help & Info Modal (AGENTS.md §2) -->
   <div id="helpModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
