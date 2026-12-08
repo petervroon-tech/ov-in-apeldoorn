@@ -63,13 +63,15 @@ const state = {
   departures: [],
   allStopCoords: {},
   activeBuses: [],
+  tripRoutes: {}, // tripKey -> array of stops sorted by time
   followTripKey: null,
   followedBusLast: null,
   proxyUrl: OVAPI_PROXY_URL,
   map: null,
   mapLayers: { pdok: null, esri: null },
   stopMarkers: [],
-  busMarkers: []
+  busMarkers: [],
+  routeLayer: null
 };
 
 function fmtTime(isoStr) {
@@ -191,6 +193,18 @@ function renderFollowSpotlight() {
     ? 'Rit vervalt'
     : (liveBus.etaMin !== null ? (liveBus.etaMin <= 0 ? 'Nu bij halte' : `Over ${liveBus.etaMin} min`) : '-');
 
+  const routeStops = state.tripRoutes[state.followTripKey] || [];
+  const timelineHtml = routeStops.length > 0
+    ? `<div class="ovinfo-timeline">${routeStops.map(rs => {
+        const rst = formatBusStatus(rs);
+        const deltaTxt = rs.cancelled ? 'Vervalt' : (rs.delayMin > 0 ? `+${rs.delayMin}` : (rs.delayMin < 0 ? `${rs.delayMin}` : '✓'));
+        return `<div class="tl-stop-row">
+          <div class="tl-stop-left"><span class="tl-dot"></span><span class="tl-stop-name">${rs.platform}</span></div>
+          <div class="tl-stop-right"><span>${rs.targetTime}</span><span class="delay-badge ${rst.pillClass}">${deltaTxt}</span></div>
+        </div>`;
+      }).join('')}</div>`
+    : '';
+
   bodyEl.innerHTML = `
     <div class="follow-grid">
       <div class="follow-cell"><span class="follow-lbl">Status</span><span class="follow-val"><span class="pill-tag ${st.pillClass}">${st.label}</span></span></div>
@@ -198,6 +212,7 @@ function renderFollowSpotlight() {
       <div class="follow-cell"><span class="follow-lbl">Verwacht / Gepland</span><span class="follow-val">${liveBus.expectedTime} (${liveBus.targetTime})</span></div>
       <div class="follow-cell"><span class="follow-lbl">Aankomst / Vervoerder</span><span class="follow-val">${etaStr} &bull; ${liveBus.operator}${stillLive ? '' : ' (rit afgerond)'}</span></div>
     </div>
+    ${timelineHtml}
   `;
 }
 
@@ -206,8 +221,26 @@ function renderMapMarkers() {
 
   for (const m of state.stopMarkers) state.map.removeLayer(m);
   for (const m of state.busMarkers) state.map.removeLayer(m);
+  if (state.routeLayer) {
+    state.map.removeLayer(state.routeLayer);
+    state.routeLayer = null;
+  }
   state.stopMarkers = [];
   state.busMarkers = [];
+
+  if (state.followTripKey && state.tripRoutes[state.followTripKey]) {
+    const pts = state.tripRoutes[state.followTripKey]
+      .filter(s => s.lat && s.lon)
+      .map(s => [s.lat, s.lon]);
+    if (pts.length >= 2) {
+      state.routeLayer = L.polyline(pts, {
+        color: '#ffc917',
+        weight: 4,
+        opacity: 0.85,
+        dashArray: '8, 6'
+      }).addTo(state.map);
+    }
+  }
 
   for (const code of Object.keys(state.allStopCoords)) {
     const sc = state.allStopCoords[code];
@@ -394,6 +427,7 @@ function renderDepartures() {
       ? 'Rit vervalt'
       : (d.etaMin !== null ? (d.etaMin <= 0 ? 'Nu / vertrokken' : `Over ${d.etaMin} min`) : '');
 
+    const deltaTxt = d.cancelled ? 'Vervalt' : (d.delayMin > 0 ? `+${d.delayMin}` : (d.delayMin < 0 ? `${d.delayMin}` : '✓'));
     row.innerHTML = `
       <div class="dep-left">
         <span class="line-badge">${d.line}</span>
@@ -403,7 +437,10 @@ function renderDepartures() {
         </div>
       </div>
       <div class="dep-right">
-        <span class="dep-time${d.cancelled ? ' strike' : ''}">${d.expectedTime}</span>
+        <div class="dep-time-row">
+          <span class="dep-time${d.cancelled ? ' strike' : ''}">${d.targetTime}</span>
+          <span class="delay-badge ${st.pillClass}">${deltaTxt}</span>
+        </div>
         <span class="pill-tag ${st.pillClass}">${st.label}</span>
         <span class="dep-eta">${etaText}</span>
         <button type="button" class="btn-follow-bus${isFollowed ? ' active' : ''}">${isFollowed ? '🛰️ Volgt' : '🎯 Volg'}</button>
@@ -435,6 +472,7 @@ async function fetchAllApeldoornLive() {
 
     const selectedDepartures = [];
     const tripMap = new Map();
+    const tripRoutesMap = {};
     const nowMs = Date.now();
 
     for (const stopCode of Object.keys(merged)) {
@@ -487,6 +525,8 @@ async function fetchAllApeldoornLive() {
           }
 
           if (sortMs >= nowMs - 120000 && sortMs <= nowMs + 35 * 60000 && stopInfo.Latitude && stopInfo.Longitude) {
+            if (!tripRoutesMap[tripKey]) tripRoutesMap[tripKey] = [];
+            tripRoutesMap[tripKey].push(item);
             const prev = tripMap.get(tripKey);
             if (!prev || sortMs < prev.sortMs) {
               tripMap.set(tripKey, item);
@@ -496,6 +536,10 @@ async function fetchAllApeldoornLive() {
       }
     }
 
+    for (const tk of Object.keys(tripRoutesMap)) {
+      tripRoutesMap[tk].sort((a, b) => a.sortMs - b.sortMs);
+    }
+    state.tripRoutes = tripRoutesMap;
     selectedDepartures.sort((a, b) => a.sortMs - b.sortMs);
     state.departures = selectedDepartures;
     state.activeBuses = Array.from(tripMap.values()).sort((a, b) => a.sortMs - b.sortMs);

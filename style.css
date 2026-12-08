@@ -217,6 +217,39 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
 .follow-lbl { display: block; font-size: 0.62rem; color: var(--sub); text-transform: uppercase; }
 .follow-val { font-family: var(--mono); font-size: 0.8rem; font-weight: 800; color: #fff; }
 
+.ovinfo-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(56, 189, 248, 0.2);
+  max-height: 160px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.tl-stop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.tl-stop-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.tl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); flex-shrink: 0; }
+.tl-stop-name { color: #e2e8f0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-stop-right { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-weight: 800; flex-shrink: 0; }
+
+.dep-time-row { display: flex; align-items: baseline; gap: 5px; }
+.delay-badge { font-family: var(--mono); font-size: 0.76rem; font-weight: 900; }
+.delay-badge.green { color: #6ee7b7; }
+.delay-badge.cyan { color: #7dd3fc; }
+.delay-badge.gold { color: #fcd34d; }
+.delay-badge.red { color: #fca5a5; }
+
 .btn-follow-bus {
   background: rgba(56, 189, 248, 0.16);
   border: 1px solid rgba(56, 189, 248, 0.45);
