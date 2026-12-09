@@ -448,6 +448,58 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
 }
 .btn-close:active { transform: scale(0.96); }
 
+.buses-main-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(0, 242, 254, 0.35);
+  color: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, border-color 0.2s ease;
+}
+.buses-main-toggle:active { transform: scale(0.98); }
+
+.buses-toggle-left, .buses-toggle-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.buses-toggle-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.toggle-chevron {
+  font-size: 0.95rem;
+  color: #7dd3fc;
+  font-weight: 900;
+}
+
+.buses-data-panel {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.buses-data-panel.collapsed {
+  display: none;
+}
+
+.buses-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (max-width: 900px) {
   .dashboard-grid { grid-template-columns: 1fr; }
   .follow-grid { grid-template-columns: repeat(2, 1fr); }

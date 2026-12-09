@@ -23,29 +23,31 @@
   </header>
 
   <main class="container">
-    <!-- 1. LIVE SATELLIETKAART (ALLEEN LIVE BUSSEN) -->
-    <section class="glass-card map-card">
-      <div class="board-head">
-        <div class="map-title-wrap">
-          <h3>🛰️ Live Bussen in Apeldoorn</h3>
+    <!-- 1. BOVENAAN: 1 KNOP MET DAARONDER ALLE LIVE RIJDENDE BUSSEN -->
+    <section class="glass-card buses-top-card">
+      <button id="btnToggleBusesPanel" class="buses-main-toggle" type="button" aria-expanded="true" aria-controls="busesDataPanel">
+        <span class="buses-toggle-left">
+          <span class="buses-toggle-title">🚌 Live Rijdende Bussen</span>
           <span id="liveBusesPill" class="pill-tag cyan">⏳ Scannen...</span>
-        </div>
-        <div class="layer-btns">
+        </span>
+        <span class="buses-toggle-right">
+          <span id="activeBusesCountPill" class="pill-tag muted">0 live</span>
+          <span id="busesToggleChevron" class="toggle-chevron">▾</span>
+        </span>
+      </button>
+
+      <div id="busesDataPanel" class="buses-data-panel">
+        <div class="buses-tools-row">
           <button id="btnUseGps" class="btn-primary-pill" type="button">📍 Mijn GPS</button>
-          <button id="btnLayerPdok" class="line-chip active" type="button">PDOK 25cm</button>
-          <button id="btnLayerEsri" class="line-chip" type="button">Esri</button>
+          <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
+          <span id="gpsStatusPill" class="pill-tag muted">📍 GPS uit</span>
         </div>
-      </div>
 
-      <div id="apeldoornMap" class="map-box"></div>
+        <div id="linesFilterRow" class="lines-filter-row"></div>
 
-      <div class="legend-bar">
-        <span id="gpsStatusPill" class="pill-tag muted">📍 GPS uit</span>
-        <span id="clockDisp" class="mono-clock">00:00:00</span>
-        <span class="legend-item"><i class="dot dot-green"></i> Op tijd</span>
-        <span class="legend-item"><i class="dot dot-cyan"></i> Te vroeg</span>
-        <span class="legend-item"><i class="dot dot-orange"></i> Te laat (&lt;5m)</span>
-        <span class="legend-item"><i class="dot dot-red"></i> Te laat (5m+)</span>
+        <div id="activeBusesList" class="departures-list">
+          <div class="empty-msg">Live OVapi-scan wordt gestart...</div>
+        </div>
       </div>
     </section>
 
@@ -58,20 +60,26 @@
       <div id="followBusBody" class="follow-body"></div>
     </section>
 
-    <!-- 3. ALLEEN LIVE RIJDENDE BUSSEN -->
-    <section class="glass-card">
+    <!-- 3. HET SCHERM MET DE BUSSEN (BLIJFT ALTIJD STAAN) -->
+    <section class="glass-card map-card">
       <div class="board-head">
-        <h3>🚌 Live Rijdende Bussen</h3>
-        <div class="head-actions">
-          <span id="activeBusesCountPill" class="pill-tag muted">0 live</span>
-          <button id="btnRefreshNow" class="btn-pill" type="button">🔄 Ververs</button>
+        <div class="map-title-wrap">
+          <h3>🛰️ Live Kaart Apeldoorn</h3>
+        </div>
+        <div class="layer-btns">
+          <button id="btnLayerPdok" class="line-chip active" type="button">PDOK 25cm</button>
+          <button id="btnLayerEsri" class="line-chip" type="button">Esri</button>
         </div>
       </div>
 
-      <div id="linesFilterRow" class="lines-filter-row"></div>
+      <div id="apeldoornMap" class="map-box"></div>
 
-      <div id="activeBusesList" class="departures-list">
-        <div class="empty-msg">Live OVapi-scan wordt gestart...</div>
+      <div class="legend-bar">
+        <span id="clockDisp" class="mono-clock">00:00:00</span>
+        <span class="legend-item"><i class="dot dot-green"></i> Op tijd</span>
+        <span class="legend-item"><i class="dot dot-cyan"></i> Te vroeg</span>
+        <span class="legend-item"><i class="dot dot-orange"></i> Te laat (&lt;5m)</span>
+        <span class="legend-item"><i class="dot dot-red"></i> Te laat (5m+)</span>
       </div>
     </section>
   </main>

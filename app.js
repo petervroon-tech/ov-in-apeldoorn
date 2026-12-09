@@ -665,6 +665,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btnUseGps').addEventListener('click', requestUserGps);
   document.getElementById('btnRefreshNow').addEventListener('click', fetchLiveBusesOnly);
+  const btnToggleBuses = document.getElementById('btnToggleBusesPanel');
+  const busesPanel = document.getElementById('busesDataPanel');
+  const busesChevron = document.getElementById('busesToggleChevron');
+  if (btnToggleBuses && busesPanel) {
+    btnToggleBuses.addEventListener('click', () => {
+      const isOpen = !busesPanel.classList.contains('collapsed');
+      busesPanel.classList.toggle('collapsed', isOpen);
+      btnToggleBuses.setAttribute('aria-expanded', String(!isOpen));
+      if (busesChevron) busesChevron.textContent = isOpen ? '▸' : '▾';
+    });
+  }
   document.getElementById('btnStopFollow').addEventListener('click', () => {
     if (state.followTripKey) toggleFollowBus(state.followTripKey);
   });
