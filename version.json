@@ -2,8 +2,8 @@
   "app_name": "OV in Apeldoorn",
   "version": "1.0.0",
   "build": 1,
-  "timestamp": "2026-12-09T07:13:45.895472+00:00",
-  "git_hash": "2930846",
+  "timestamp": "2026-12-09T07:16:31.224834+00:00",
+  "git_hash": "91903f9",
   "features": [
     "2-stage GitHub Actions CI/CD pipeline naar GitHub Pages.",
     "Donkere glassmorphism UI met afgeronde pil-badges en neon accenten.",
