@@ -62,6 +62,7 @@ const state = {
   activeBuses: [],
   tripRoutes: {},
   followTripKey: null,
+  followNextTripKey: null,
   followedBusLast: null,
   userGps: null,
   gpsMarker: null,
@@ -217,11 +218,13 @@ function requestUserGps() {
 function toggleFollowBus(tripKey, busObj = null) {
   if (state.followTripKey === tripKey) {
     state.followTripKey = null;
+    state.followNextTripKey = null;
     state.followedBusLast = null;
   } else {
     state.followTripKey = tripKey;
-    if (busObj) state.followedBusLast = busObj;
     const found = state.activeBuses.find(b => b.tripKey === tripKey) || busObj;
+    state.followNextTripKey = found ? (found.nextTripKey || null) : null;
+    if (busObj) state.followedBusLast = busObj;
     if (found && state.map && found.lat && found.lon) {
       state.map.setView([found.lat, found.lon], Math.max(state.map.getZoom(), 14));
     }
@@ -229,6 +232,11 @@ function toggleFollowBus(tripKey, busObj = null) {
   renderFollowSpotlight();
   renderActiveBusesList();
   renderMapMarkers();
+}
+
+function matchesLineFilter(bus, selectedLine) {
+  if (selectedLine === 'ALL') return true;
+  return bus.line === selectedLine || bus.nextLine === selectedLine || bus.prevLine === selectedLine;
 }
 
 function renderFollowSpotlight() {
@@ -254,7 +262,8 @@ function renderFollowSpotlight() {
   const stillLive = state.activeBuses.some(b => b.tripKey === state.followTripKey);
 
   if (titleEl) {
-    titleEl.textContent = `🛰️ Volgt Lijn ${liveBus.line} ➔ ${liveBus.destination}`;
+    const lineLabel = liveBus.nextLine ? `${liveBus.line} → ${liveBus.nextLine}` : liveBus.line;
+    titleEl.textContent = `🛰️ Volgt Lijn ${lineLabel} ➔ ${liveBus.destination}`;
   }
 
   const etaStr = liveBus.cancelled
@@ -273,12 +282,19 @@ function renderFollowSpotlight() {
       }).join('')}</div>`
     : '';
 
+  const transitionRow = liveBus.nextLine
+    ? `<div class="follow-cell"><span class="follow-lbl">Lijnwissel</span><span class="follow-val"><span class="pill-tag cyan">🔄 Wordt Lijn ${liveBus.nextLine} (${liveBus.transitionTime})</span></span></div>`
+    : (liveBus.prevLine
+      ? `<div class="follow-cell"><span class="follow-lbl">Lijnwissel</span><span class="follow-val"><span class="pill-tag cyan">🔄 Was Lijn ${liveBus.prevLine}</span></span></div>`
+      : '');
+
   bodyEl.innerHTML = `
     <div class="follow-grid">
       <div class="follow-cell"><span class="follow-lbl">Status</span><span class="follow-val"><span class="pill-tag ${st.pillClass}">${st.label}</span></span></div>
       <div class="follow-cell"><span class="follow-lbl">Volgende halte</span><span class="follow-val">${liveBus.platform}</span></div>
       <div class="follow-cell"><span class="follow-lbl">Verwacht / Gepland</span><span class="follow-val">${liveBus.expectedTime} (${liveBus.targetTime})</span></div>
       <div class="follow-cell"><span class="follow-lbl">Aankomst / Vervoerder</span><span class="follow-val">${etaStr} &bull; ${liveBus.operator}${stillLive ? '' : ' (rit afgerond)'}</span></div>
+      ${transitionRow}
     </div>
     ${timelineHtml}
   `;
@@ -308,22 +324,23 @@ function renderMapMarkers() {
     }
   }
 
-  const visibleBuses = state.selectedLine === 'ALL'
-    ? state.activeBuses
-    : state.activeBuses.filter(b => b.line === state.selectedLine);
+  const visibleBuses = state.activeBuses.filter(b => matchesLineFilter(b, state.selectedLine));
 
   for (const b of visibleBuses) {
     const st = formatBusStatus(b);
     const isFollowed = state.followTripKey === b.tripKey;
+    const pillText = b.nextLine ? `${b.line}→${b.nextLine}` : b.line;
+    const isWide = pillText.length > 3;
     const icon = L.divIcon({
       className: '',
-      html: `<div class="bus-map-pill ${st.markerClass}${isFollowed ? ' followed' : ''}">${b.line}</div>`,
-      iconSize: [34, 22],
-      iconAnchor: [17, 11]
+      html: `<div class="bus-map-pill ${st.markerClass}${isFollowed ? ' followed' : ''}${b.nextLine ? ' transition' : ''}">${pillText}</div>`,
+      iconSize: isWide ? [48, 22] : [34, 22],
+      iconAnchor: isWide ? [24, 11] : [17, 11]
     });
     const busMarker = L.marker([b.lat, b.lon], { icon, zIndexOffset: isFollowed ? 1000 : 100 }).addTo(state.map);
+    const transTip = b.nextLine ? ` · wordt Lijn ${b.nextLine} (${b.transitionTime})` : '';
     busMarker.bindTooltip(
-      `🚌 Lijn ${b.line} ➔ ${b.destination} | ${b.platform} (${b.expectedTime} · ${st.label})`,
+      `🚌 Lijn ${b.line} ➔ ${b.destination}${transTip} | ${b.platform} (${b.expectedTime} · ${st.label})`,
       { direction: 'top' }
     );
     busMarker.on('click', () => toggleFollowBus(b.tripKey, b));
@@ -353,7 +370,7 @@ function renderLineFilters() {
   row.appendChild(allBtn);
 
   for (const ln of allLines) {
-    const cnt = state.activeBuses.filter(b => b.line === ln).length;
+    const cnt = state.activeBuses.filter(b => matchesLineFilter(b, ln)).length;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'line-chip' + (state.selectedLine === ln ? ' active' : '');
@@ -373,9 +390,7 @@ function renderActiveBusesList() {
   const countEl = document.getElementById('activeBusesCountPill');
   if (!listEl) return;
 
-  const visible = state.selectedLine === 'ALL'
-    ? state.activeBuses
-    : state.activeBuses.filter(b => b.line === state.selectedLine);
+  const visible = state.activeBuses.filter(b => matchesLineFilter(b, state.selectedLine));
 
   if (countEl) countEl.textContent = `${visible.length} live`;
 
@@ -400,11 +415,15 @@ function renderActiveBusesList() {
     const isFollowed = state.followTripKey === b.tripKey;
     const distM = getStopDistanceMeters(b.stopCode);
     const distStr = distM !== null ? ` · ${formatDist(distM)}` : '';
+    const badgeText = b.nextLine ? `${b.line}→${b.nextLine}` : b.line;
+    const transBadge = b.nextLine
+      ? `<span class="pill-tag cyan">🔄 Wordt Lijn ${b.nextLine} (${b.transitionTime})</span>`
+      : (b.prevLine ? `<span class="pill-tag cyan">🔄 Was Lijn ${b.prevLine}</span>` : '');
     const row = document.createElement('div');
     row.className = `dep-row ${st.rowClass}${isFollowed ? ' following' : ''}`;
     row.innerHTML = `
       <div class="dep-left">
-        <span class="line-badge">${b.line}</span>
+        <span class="line-badge${b.nextLine ? ' transition' : ''}">${badgeText}</span>
         <div class="dep-dest-wrap">
           <div class="dep-dest">${b.destination}</div>
           <div class="dep-meta">${b.platform}${distStr} &bull; ${b.operator}</div>
@@ -415,6 +434,7 @@ function renderActiveBusesList() {
           <span class="dep-time${b.cancelled ? ' strike' : ''}">${b.targetTime}</span>
           <span class="delay-badge ${st.pillClass}">${b.cancelled ? 'Vervalt' : (b.delayMin > 0 ? `+${b.delayMin}` : (b.delayMin < 0 ? `${b.delayMin}` : '✓'))}</span>
         </div>
+        ${transBadge}
         <span class="pill-tag ${st.pillClass}">${st.label}</span>
         <button type="button" class="btn-follow-bus${isFollowed ? ' active' : ''}">${isFollowed ? '🛰️ Volgt' : '🎯 Volg bus'}</button>
       </div>
@@ -442,8 +462,7 @@ async function fetchLiveBusesOnly() {
     const [d1, d2] = await Promise.all([res1.json(), res2.json()]);
     const merged = { ...d1, ...d2 };
 
-    const tripMap = new Map();
-    const tripRoutesMap = {};
+    const rawTrips = new Map();
     const nowMs = Date.now();
 
     for (const stopCode of Object.keys(merged)) {
@@ -465,18 +484,19 @@ async function fetchLiveBusesOnly() {
         for (const passKey of Object.keys(passes)) {
           const p = passes[passKey];
           if ((p.TransportType || 'BUS') !== 'BUS') continue;
-          // Uitsluitend bussen die daadwerkelijk live rijden (DRIVING of ARRIVED)
-          if (p.TripStopStatus !== 'DRIVING' && p.TripStopStatus !== 'ARRIVED') continue;
+          const status = p.TripStopStatus;
+          if (status !== 'DRIVING' && status !== 'ARRIVED' && status !== 'PASSED') continue;
 
           const targetIso = p.TargetDepartureTime || p.TargetArrivalTime;
           const expectedIso = p.ExpectedDepartureTime || p.ExpectedArrivalTime || targetIso;
           const sortMs = new Date(expectedIso || targetIso).getTime() || 0;
-          if (sortMs < nowMs - 120000 || sortMs > nowMs + 35 * 60000) continue;
+          if (!sortMs || sortMs < nowMs - 20 * 60000 || sortMs > nowMs + 45 * 60000) continue;
           if (!stopInfo.Latitude || !stopInfo.Longitude) continue;
 
           const line = String(p.LinePublicNumber || p.LinePlanningNumber || '?');
           const operator = p.DataOwnerCode || 'OV';
-          const tripKey = `${operator}_${line}_${p.JourneyNumber || passKey}`;
+          const planKey = String(p.LinePlanningNumber || line);
+          const tripKey = `${operator}_${planKey}_${p.JourneyNumber || passKey}`;
           const item = {
             id: passKey,
             tripKey,
@@ -492,29 +512,120 @@ async function fetchLiveBusesOnly() {
             sortMs,
             delayMin: getMinutesDiff(targetIso, expectedIso),
             cancelled: false,
-            etaMin: getMinutesUntil(expectedIso || targetIso)
+            etaMin: getMinutesUntil(expectedIso || targetIso),
+            tripStopStatus: status,
+            journeyStopType: p.JourneyStopType || '',
+            userStopOrder: Number(p.UserStopOrderNumber || 0)
           };
 
-          if (!tripRoutesMap[tripKey]) tripRoutesMap[tripKey] = [];
-          tripRoutesMap[tripKey].push(item);
-          const prev = tripMap.get(tripKey);
-          if (!prev || sortMs < prev.sortMs) {
-            tripMap.set(tripKey, item);
-          }
+          if (!rawTrips.has(tripKey)) rawTrips.set(tripKey, []);
+          rawTrips.get(tripKey).push(item);
         }
       }
     }
 
-    for (const tk of Object.keys(tripRoutesMap)) {
-      tripRoutesMap[tk].sort((a, b) => a.sortMs - b.sortMs);
+    const tripEntries = [];
+    for (const [tripKey, stops] of rawTrips.entries()) {
+      stops.sort((a, b) => a.sortMs - b.sortMs);
+      const liveStops = stops.filter(s => s.tripStopStatus === 'DRIVING' || s.tripStopStatus === 'ARRIVED');
+      const passedStops = stops.filter(s => s.tripStopStatus === 'PASSED');
+      if (liveStops.length === 0) continue;
+
+      const currentStop = liveStops.find(s => s.sortMs >= nowMs - 2 * 60000) || liveStops[liveStops.length - 1];
+      const hasRecentPass = passedStops.some(s => s.sortMs >= nowMs - 15 * 60000 && s.sortMs <= nowMs + 60000);
+      const isImminent = currentStop.sortMs >= nowMs - 2 * 60000 && currentStop.sortMs <= nowMs + 8 * 60000;
+      const isMidTrip = hasRecentPass && currentStop.sortMs >= nowMs - 2 * 60000 && currentStop.sortMs <= nowMs + 20 * 60000;
+
+      tripEntries.push({
+        tripKey,
+        stops,
+        liveStops,
+        currentStop,
+        firstStop: stops[0],
+        lastStop: stops[stops.length - 1],
+        isDrivingNow: isImminent || isMidTrip
+      });
     }
+
+    // Detecteer lijnwissels / nummerwisselingen (bijv. 3 -> 4, 4 -> 3, of LAST -> FIRST bij eindhalte)
+    const HUB_STOPS = new Set(['50061', '100004', '500002', 'Apd']);
+    const isLinkedPair = (l1, l2) => (l1 === '3' && l2 === '4') || (l1 === '4' && l2 === '3');
+
+    for (const entryA of tripEntries) {
+      if (!entryA.isDrivingNow) continue;
+      const busA = entryA.currentStop;
+
+      // 1. Nummerwisseling binnen dezelfde rit (zelfde JourneyNumber)
+      const midChange = entryA.liveStops.find(s => s.sortMs > busA.sortMs && s.line !== busA.line);
+      if (midChange) {
+        busA.nextLine = midChange.line;
+        busA.nextTripKey = entryA.tripKey;
+        busA.transitionTime = midChange.expectedTime;
+        continue;
+      }
+
+      // 2. Koppelrit / overgang bij eindhalte (zoals Lijn 3 <-> Lijn 4)
+      let bestNext = null;
+      let bestGap = Infinity;
+      for (const entryB of tripEntries) {
+        if (entryA.tripKey === entryB.tripKey) continue;
+        const busB = entryB.firstStop;
+        if (busA.operator !== busB.operator || busA.line === busB.line) continue;
+
+        const gapMin = (busB.sortMs - entryA.lastStop.sortMs) / 60000;
+        if (gapMin < 0 || gapMin > 6) continue;
+
+        const distM = haversineMeters(entryA.lastStop.lat, entryA.lastStop.lon, busB.lat, busB.lon);
+        if (distM > 750) continue;
+
+        const notAtHub = !HUB_STOPS.has(entryA.lastStop.stopCode);
+        const isKoppel = isLinkedPair(busA.line, busB.line) && notAtHub;
+        const isTerminusTurn = entryA.lastStop.journeyStopType === 'LAST' && busB.userStopOrder <= 2 && notAtHub;
+        if (!isKoppel && !isTerminusTurn) continue;
+
+        if (gapMin < bestGap) {
+          bestGap = gapMin;
+          bestNext = entryB;
+        }
+      }
+
+      if (bestNext) {
+        busA.nextLine = bestNext.firstStop.line;
+        busA.nextTripKey = bestNext.tripKey;
+        busA.transitionTime = bestNext.firstStop.expectedTime;
+        if (bestNext.isDrivingNow && !bestNext.currentStop.prevLine) {
+          bestNext.currentStop.prevLine = busA.line;
+        }
+      }
+    }
+
+    const tripRoutesMap = {};
+    const activeBuses = [];
+    for (const entry of tripEntries) {
+      if (!entry.isDrivingNow) continue;
+      tripRoutesMap[entry.tripKey] = entry.liveStops;
+      activeBuses.push(entry.currentStop);
+    }
+    activeBuses.sort((a, b) => a.sortMs - b.sortMs);
+
     state.tripRoutes = tripRoutesMap;
-    state.activeBuses = Array.from(tripMap.values()).sort((a, b) => a.sortMs - b.sortMs);
+    state.activeBuses = activeBuses;
 
     if (state.followTripKey) {
-      const followedLive = state.activeBuses.find(b => b.tripKey === state.followTripKey);
-      if (followedLive && state.map && followedLive.lat && followedLive.lon) {
-        state.map.panTo([followedLive.lat, followedLive.lon]);
+      let followedLive = state.activeBuses.find(b => b.tripKey === state.followTripKey);
+      // Automatisch meeschakelen als de gevolgde bus overgaat in een ander lijnnummer (bijv. 3 -> 4)
+      if (!followedLive && state.followNextTripKey) {
+        const handoff = state.activeBuses.find(b => b.tripKey === state.followNextTripKey);
+        if (handoff) {
+          state.followTripKey = handoff.tripKey;
+          followedLive = handoff;
+        }
+      }
+      if (followedLive) {
+        state.followNextTripKey = followedLive.nextTripKey || null;
+        if (state.map && followedLive.lat && followedLive.lon) {
+          state.map.panTo([followedLive.lat, followedLive.lon]);
+        }
       }
     }
 

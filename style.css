@@ -297,8 +297,13 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
   font-size: 11px;
   font-weight: 900;
   color: #fff;
+  white-space: nowrap;
   border: 2px solid #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+.bus-map-pill.transition {
+  border-color: #38bdf8;
+  padding: 0 7px;
 }
 .bus-map-pill.early { background: #0284c7; }
 .bus-map-pill.ontime { background: #10b981; }
@@ -346,7 +351,13 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
   font-weight: 900;
   padding: 5px 8px;
   border-radius: 10px;
+  white-space: nowrap;
   flex-shrink: 0;
+}
+.line-badge.transition {
+  background: linear-gradient(135deg, var(--yellow) 0%, #38bdf8 100%);
+  color: #001438;
+  font-size: 0.78rem;
 }
 .dep-dest-wrap { min-width: 0; }
 .dep-dest { font-size: 0.88rem; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
