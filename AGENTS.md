@@ -94,3 +94,8 @@ Elk project bevat standaard een `build.py` compiler en een `version.json` metada
 
 ## 7. Workspace Zichtbaarheid & Symlinks
 Nieuwe projecten worden aangemaakt in `/Users/petervroon/.gemini/antigravity/scratch/<app>` en direct voorzien van een symlink in `/Users/petervroon/<app>`. Daarnaast wordt de app geregistreerd in het projectenoverzicht zodat de gebruiker altijd direct weet waar het project staat.
+
+## 8. Volledigheid & Einde-tot-Einde Kwaliteit (Geen Halfslachtig Werk)
+- **Altijd volledige data, nooit een deelverzameling:** Gebruik nooit een handmatige of beperkte lijst (zoals slechts een paar haltes of voorbeelddata) wanneer het volledige officiële register beschikbaar is. Haal altijd 100% van de relevante data op (zoals alle haltes/lijnen/ritten).
+- **Alle randgevallen en richtingen meenemen:** Werk elke functie einde-tot-einde uit inclusief beide rijrichtingen, overgangen (zoals lijnwissels), fout-/vervallen-statussen en directe GPS-koppeling.
+- **Eerst volledig testen, dan pas opleveren:** Verifieer tegen echte live data en controleer de volledige gebruikersflow voordat een taak als afgerond wordt gemeld.
