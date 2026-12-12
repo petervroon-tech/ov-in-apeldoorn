@@ -500,6 +500,43 @@ h1 { font-size: 0.98rem; font-weight: 800; white-space: nowrap; overflow: hidden
   gap: 8px;
 }
 
+.btn-station-pill {
+  background: linear-gradient(135deg, #0ea5e9, #2563eb);
+  color: #fff;
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 2px 10px rgba(14, 165, 233, 0.35);
+}
+.btn-station-pill.active {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border-color: rgba(110, 231, 183, 0.8);
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+}
+.btn-station-pill:active { transform: scale(0.96); }
+
+.station-card {
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 18px rgba(14, 165, 233, 0.16);
+}
+.station-where {
+  font-size: 0.72rem;
+  color: #7dd3fc;
+  margin-top: 3px;
+  font-weight: 600;
+}
+.station-countdown {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #fde68a;
+}
+
 @media (max-width: 900px) {
   .dashboard-grid { grid-template-columns: 1fr; }
   .follow-grid { grid-template-columns: repeat(2, 1fr); }

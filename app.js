@@ -64,6 +64,10 @@ const state = {
   followTripKey: null,
   followNextTripKey: null,
   followedBusLast: null,
+  stationMode: false,
+  stationTarget: 'station',
+  stationPasses: [],
+  gpsWatchId: null,
   userGps: null,
   gpsMarker: null,
   proxyUrl: OVAPI_PROXY_URL,
@@ -167,7 +171,59 @@ function initMap() {
   );
 }
 
-function requestUserGps() {
+function formatExactCountdown(targetMs) {
+  const diffSec = Math.round((targetMs - Date.now()) / 1000);
+  if (diffSec <= 15) return 'Nu';
+  if (diffSec < 60) return `Over ${diffSec}s`;
+  const min = Math.floor(diffSec / 60);
+  const sec = diffSec % 60;
+  return `Over ${min}m ${String(sec).padStart(2, '0')}s`;
+}
+
+function findNearestStopCode() {
+  if (!state.userGps) return null;
+  let bestCode = null;
+  let bestDist = Infinity;
+  for (const code of Object.keys(state.allStopCoords)) {
+    const c = state.allStopCoords[code];
+    if (!c || !c.lat || !c.lon) continue;
+    const d = haversineMeters(state.userGps.lat, state.userGps.lon, c.lat, c.lon);
+    if (d < bestDist) {
+      bestDist = d;
+      bestCode = code;
+    }
+  }
+  return bestCode ? { code: bestCode, dist: bestDist, name: state.allStopCoords[bestCode].name } : null;
+}
+
+function updateUserGpsPosition(pos, recenter = false) {
+  const gpsPill = document.getElementById('gpsStatusPill');
+  state.userGps = {
+    lat: pos.coords.latitude,
+    lon: pos.coords.longitude,
+    acc: Math.round(pos.coords.accuracy || 0)
+  };
+  if (gpsPill) {
+    gpsPill.className = 'pill-tag green';
+    gpsPill.textContent = `📍 GPS ±${state.userGps.acc} m`;
+  }
+  if (state.map) {
+    if (state.gpsMarker) state.map.removeLayer(state.gpsMarker);
+    state.gpsMarker = L.circleMarker([state.userGps.lat, state.userGps.lon], {
+      radius: 8,
+      color: '#ffffff',
+      weight: 2.5,
+      fillColor: '#38bdf8',
+      fillOpacity: 1
+    }).addTo(state.map);
+    state.gpsMarker.bindTooltip(`📍 Jouw GPS (±${state.userGps.acc} m)`, { direction: 'top' });
+    if (recenter) state.map.setView([state.userGps.lat, state.userGps.lon], 14);
+  }
+  renderActiveBusesList();
+  if (state.stationMode) renderStationLive();
+}
+
+function startGpsWatch(recenter = false) {
   const gpsPill = document.getElementById('gpsStatusPill');
   if (!('geolocation' in navigator)) {
     if (gpsPill) {
@@ -176,43 +232,31 @@ function requestUserGps() {
     }
     return;
   }
-  if (gpsPill) {
+  if (gpsPill && !state.userGps) {
     gpsPill.className = 'pill-tag cyan';
     gpsPill.textContent = '⏳ GPS bepalen...';
   }
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      state.userGps = {
-        lat: pos.coords.latitude,
-        lon: pos.coords.longitude,
-        acc: Math.round(pos.coords.accuracy || 0)
-      };
-      if (gpsPill) {
-        gpsPill.className = 'pill-tag green';
-        gpsPill.textContent = `📍 GPS ±${state.userGps.acc} m`;
-      }
-      if (state.map) {
-        if (state.gpsMarker) state.map.removeLayer(state.gpsMarker);
-        state.gpsMarker = L.circleMarker([state.userGps.lat, state.userGps.lon], {
-          radius: 8,
-          color: '#ffffff',
-          weight: 2.5,
-          fillColor: '#38bdf8',
-          fillOpacity: 1
-        }).addTo(state.map);
-        state.gpsMarker.bindTooltip(`📍 Jouw GPS (±${state.userGps.acc} m)`, { direction: 'top' });
-        state.map.setView([state.userGps.lat, state.userGps.lon], 14);
-      }
-      renderActiveBusesList();
-    },
+    (pos) => updateUserGpsPosition(pos, recenter),
     () => {
-      if (gpsPill) {
+      if (gpsPill && !state.userGps) {
         gpsPill.className = 'pill-tag red';
         gpsPill.textContent = '✕ GPS geweigerd';
       }
     },
-    { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
   );
+  if (state.gpsWatchId === null) {
+    state.gpsWatchId = navigator.geolocation.watchPosition(
+      (pos) => updateUserGpsPosition(pos, false),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000 }
+    );
+  }
+}
+
+function requestUserGps() {
+  startGpsWatch(true);
 }
 
 function toggleFollowBus(tripKey, busObj = null) {
@@ -385,6 +429,129 @@ function renderLineFilters() {
   }
 }
 
+function renderStationLive() {
+  const card = document.getElementById('stationLiveCard');
+  const bodyEl = document.getElementById('stationLiveBody');
+  const badgeEl = document.getElementById('stationStopBadge');
+  const switchBtn = document.getElementById('btnStationSwitch');
+  if (!card || !bodyEl) return;
+
+  if (!state.stationMode) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = 'flex';
+
+  const STATION_CODES = new Set(['50061', '100004']);
+  const nearest = findNearestStopCode();
+  const useNearest = state.stationTarget === 'nearest' && nearest && !STATION_CODES.has(nearest.code);
+  const targetCodes = useNearest ? new Set([nearest.code]) : STATION_CODES;
+
+  if (badgeEl) {
+    if (useNearest) {
+      badgeEl.textContent = `📍 ${nearest.name} (${formatDist(nearest.dist)})`;
+    } else {
+      const stDist = state.userGps ? getStopDistanceMeters('50061') : null;
+      badgeEl.textContent = stDist !== null
+        ? `🚉 Station Apeldoorn (${formatDist(stDist)})`
+        : '🚉 Station Apeldoorn';
+    }
+  }
+  if (switchBtn) {
+    switchBtn.textContent = useNearest ? '🚉 Station' : '📍 Mijn halte';
+    switchBtn.style.display = nearest ? 'inline-flex' : 'none';
+  }
+
+  const nowMs = Date.now();
+  const upcoming = state.stationPasses
+    .filter(p => targetCodes.has(p.stopCode) && p.journeyStopType !== 'LAST')
+    .filter(p => p.sortMs >= nowMs - 60000 && p.sortMs <= nowMs + 35 * 60000)
+    .sort((a, b) => a.sortMs - b.sortMs);
+
+  if (upcoming.length === 0) {
+    bodyEl.innerHTML = `<div class="empty-msg">Geen vertrekkende bussen gevonden in de komende 35 minuten.</div>`;
+    return;
+  }
+
+  bodyEl.innerHTML = '';
+  for (const dep of upcoming.slice(0, 15)) {
+    const liveBus = state.activeBuses.find(b => b.tripKey === dep.tripKey);
+    const isFollowed = state.followTripKey === dep.tripKey;
+
+    let stLabel = '✓ Op tijd';
+    let stPill = 'green';
+    let rowClass = '';
+    if (dep.cancelled) {
+      stLabel = '✕ VERVALT';
+      stPill = 'red';
+      rowClass = 'cancelled';
+    } else if (dep.status === 'PLANNED') {
+      stLabel = '🕒 Gepland';
+      stPill = 'muted';
+    } else if (dep.delaySec <= -30) {
+      stLabel = `⚡ ${Math.max(1, Math.round(Math.abs(dep.delaySec) / 60))} min te vroeg`;
+      stPill = 'cyan';
+    } else if (dep.delaySec >= 45) {
+      const dMin = Math.round(dep.delaySec / 60);
+      stLabel = `+${dMin} min te laat`;
+      stPill = dMin >= 5 ? 'red' : 'gold';
+      rowClass = 'delayed';
+    }
+
+    let whereStr = '';
+    if (dep.cancelled) {
+      whereStr = '✕ Rit geannuleerd door vervoerder';
+    } else if (liveBus) {
+      const busDist = state.userGps && liveBus.lat && liveBus.lon
+        ? ` · ${formatDist(haversineMeters(state.userGps.lat, state.userGps.lon, liveBus.lat, liveBus.lon))} van jou`
+        : '';
+      if (liveBus.tripStopStatus === 'ARRIVED' && targetCodes.has(liveBus.stopCode)) {
+        whereStr = `📍 Staat nu bij jouw halte!${busDist}`;
+      } else if (liveBus.sortMs < dep.sortMs - 15000) {
+        whereStr = `📍 Nu onderweg bij: ${liveBus.platform}${busDist}`;
+      } else {
+        whereStr = `📍 Live actief bij: ${liveBus.platform}${busDist}`;
+      }
+    } else if (dep.status === 'PLANNED') {
+      whereStr = '🅿️ Nog niet vertrokken (gepland)';
+    } else {
+      whereStr = '🚌 Live ingepland op rit';
+    }
+
+    const badgeText = liveBus && liveBus.nextLine ? `${dep.line}→${liveBus.nextLine}` : dep.line;
+    const row = document.createElement('div');
+    row.className = `dep-row ${rowClass}${isFollowed ? ' following' : ''}`;
+    row.innerHTML = `
+      <div class="dep-left">
+        <span class="line-badge${liveBus && liveBus.nextLine ? ' transition' : ''}">${badgeText}</span>
+        <div class="dep-dest-wrap">
+          <div class="dep-dest">${dep.destination}</div>
+          <div class="dep-meta">Gepland ${dep.targetTime}${dep.expectedTime !== dep.targetTime ? ` &rarr; <strong>${dep.expectedTime}</strong>` : ''}</div>
+          <div class="station-where">${whereStr}</div>
+        </div>
+      </div>
+      <div class="dep-right">
+        <span class="station-countdown" data-countdown-ms="${dep.sortMs}">${dep.cancelled ? 'Vervalt' : formatExactCountdown(dep.sortMs)}</span>
+        <span class="pill-tag ${stPill}">${stLabel}</span>
+        ${liveBus ? `<button type="button" class="btn-follow-bus${isFollowed ? ' active' : ''}">${isFollowed ? '🛰️ Volgt' : '🎯 Volg & Kaart'}</button>` : ''}
+      </div>
+    `;
+    const followBtn = row.querySelector('.btn-follow-bus');
+    if (followBtn && liveBus) {
+      followBtn.addEventListener('click', () => {
+        toggleFollowBus(liveBus.tripKey, liveBus);
+        if (state.map && state.userGps && liveBus.lat && liveBus.lon) {
+          state.map.fitBounds([
+            [state.userGps.lat, state.userGps.lon],
+            [liveBus.lat, liveBus.lon]
+          ], { padding: [45, 45], maxZoom: 15 });
+        }
+      });
+    }
+    bodyEl.appendChild(row);
+  }
+}
+
 function renderActiveBusesList() {
   const listEl = document.getElementById('activeBusesList');
   const countEl = document.getElementById('activeBusesCountPill');
@@ -463,6 +630,7 @@ async function fetchLiveBusesOnly() {
     const merged = { ...d1, ...d2 };
 
     const rawTrips = new Map();
+    const stationPasses = [];
     const nowMs = Date.now();
 
     for (const stopCode of Object.keys(merged)) {
@@ -485,10 +653,9 @@ async function fetchLiveBusesOnly() {
           const p = passes[passKey];
           if ((p.TransportType || 'BUS') !== 'BUS') continue;
           const status = p.TripStopStatus;
-          if (status !== 'DRIVING' && status !== 'ARRIVED' && status !== 'PASSED') continue;
-
           const targetIso = p.TargetDepartureTime || p.TargetArrivalTime;
           const expectedIso = p.ExpectedDepartureTime || p.ExpectedArrivalTime || targetIso;
+          const targetMs = new Date(targetIso || expectedIso).getTime() || 0;
           const sortMs = new Date(expectedIso || targetIso).getTime() || 0;
           if (!sortMs || sortMs < nowMs - 20 * 60000 || sortMs > nowMs + 45 * 60000) continue;
           if (!stopInfo.Latitude || !stopInfo.Longitude) continue;
@@ -497,6 +664,8 @@ async function fetchLiveBusesOnly() {
           const operator = p.DataOwnerCode || 'OV';
           const planKey = String(p.LinePlanningNumber || line);
           const tripKey = `${operator}_${planKey}_${p.JourneyNumber || passKey}`;
+          const delaySec = targetMs ? Math.round((sortMs - targetMs) / 1000) : 0;
+
           const item = {
             id: passKey,
             tripKey,
@@ -510,19 +679,28 @@ async function fetchLiveBusesOnly() {
             targetTime: fmtTime(targetIso),
             expectedTime: fmtTime(expectedIso),
             sortMs,
+            delaySec,
             delayMin: getMinutesDiff(targetIso, expectedIso),
-            cancelled: false,
+            cancelled: status === 'CANCEL',
+            status,
             etaMin: getMinutesUntil(expectedIso || targetIso),
             tripStopStatus: status,
             journeyStopType: p.JourneyStopType || '',
             userStopOrder: Number(p.UserStopOrderNumber || 0)
           };
 
+          if (status === 'DRIVING' || status === 'ARRIVED' || status === 'CANCEL' || status === 'PLANNED') {
+            stationPasses.push(item);
+          }
+
+          if (status !== 'DRIVING' && status !== 'ARRIVED' && status !== 'PASSED') continue;
+
           if (!rawTrips.has(tripKey)) rawTrips.set(tripKey, []);
           rawTrips.get(tripKey).push(item);
         }
       }
     }
+    state.stationPasses = stationPasses;
 
     const tripEntries = [];
     for (const [tripKey, stops] of rawTrips.entries()) {
@@ -636,6 +814,7 @@ async function fetchLiveBusesOnly() {
         : '🌙 0 live bussen';
     }
 
+    renderStationLive();
     renderFollowSpotlight();
     renderLineFilters();
     renderActiveBusesList();
@@ -657,11 +836,51 @@ document.addEventListener('DOMContentLoaded', () => {
   setInterval(() => {
     const el = document.getElementById('clockDisp');
     if (el) el.textContent = new Date().toLocaleTimeString('nl-NL');
+    if (state.stationMode) {
+      document.querySelectorAll('[data-countdown-ms]').forEach((cd) => {
+        const ms = Number(cd.getAttribute('data-countdown-ms'));
+        if (ms && cd.textContent !== 'Vervalt') {
+          cd.textContent = formatExactCountdown(ms);
+        }
+      });
+    }
   }, 1000);
 
   setInterval(() => {
     if (!document.hidden) fetchLiveBusesOnly();
-  }, 15000);
+  }, 10000);
+
+  const btnStationMode = document.getElementById('btnStationMode');
+  const btnStationSwitch = document.getElementById('btnStationSwitch');
+  const btnCloseStation = document.getElementById('btnCloseStation');
+  if (btnStationMode) {
+    btnStationMode.addEventListener('click', () => {
+      state.stationMode = !state.stationMode;
+      btnStationMode.classList.toggle('active', state.stationMode);
+      if (state.stationMode) {
+        startGpsWatch(true);
+        const nearest = findNearestStopCode();
+        if (nearest && nearest.dist < 350 && !['50061', '100004'].includes(nearest.code)) {
+          state.stationTarget = 'nearest';
+        }
+        fetchLiveBusesOnly();
+      }
+      renderStationLive();
+    });
+  }
+  if (btnStationSwitch) {
+    btnStationSwitch.addEventListener('click', () => {
+      state.stationTarget = state.stationTarget === 'station' ? 'nearest' : 'station';
+      renderStationLive();
+    });
+  }
+  if (btnCloseStation) {
+    btnCloseStation.addEventListener('click', () => {
+      state.stationMode = false;
+      if (btnStationMode) btnStationMode.classList.remove('active');
+      renderStationLive();
+    });
+  }
 
   document.getElementById('btnUseGps').addEventListener('click', requestUserGps);
   document.getElementById('btnRefreshNow').addEventListener('click', fetchLiveBusesOnly);

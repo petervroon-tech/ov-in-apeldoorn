@@ -31,6 +31,7 @@
           <span id="liveBusesPill" class="pill-tag cyan">⏳ Scannen...</span>
         </div>
         <div class="layer-btns">
+          <button id="btnStationMode" class="btn-station-pill" type="button">🚏 Bij Busstation</button>
           <button id="btnUseGps" class="btn-primary-pill" type="button">📍 Mijn GPS</button>
           <button id="btnLayerPdok" class="line-chip active" type="button">PDOK 25cm</button>
           <button id="btnLayerEsri" class="line-chip" type="button">Esri</button>
@@ -49,7 +50,24 @@
       </div>
     </section>
 
-    <!-- 2. GEVOLGDE BUS SPOTLIGHT -->
+    <!-- 2. BIJ BUSSTATION (GPS + EXACTE STATUS & WAAR IS MIJN BUS) -->
+    <section id="stationLiveCard" class="glass-card station-card" style="display:none;">
+      <div class="board-head">
+        <div class="map-title-wrap">
+          <h3 id="stationLiveTitle">🚏 Busstation Live</h3>
+          <span id="stationStopBadge" class="pill-tag cyan">Station Apeldoorn</span>
+        </div>
+        <div class="head-actions">
+          <button id="btnStationSwitch" class="btn-pill" type="button">📍 Mijn halte</button>
+          <button id="btnCloseStation" class="btn-close" type="button" aria-label="Sluiten">✕</button>
+        </div>
+      </div>
+      <div id="stationLiveBody" class="departures-list">
+        <div class="empty-msg">Busstation gegevens laden...</div>
+      </div>
+    </section>
+
+    <!-- 3. GEVOLGDE BUS SPOTLIGHT -->
     <section id="followBusCard" class="glass-card follow-card" style="display:none;">
       <div class="board-head">
         <h3 id="followBusTitle">🛰️ Gevolgde Bus</h3>
