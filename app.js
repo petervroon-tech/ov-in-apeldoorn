@@ -12,7 +12,7 @@ const state = {
   followNextTripKey: null,
   followedBusLast: null,
   stationMode: false,
-  stationTarget: 'station',
+  stationTarget: 'nearest',
   stationPasses: [],
   gpsWatchId: null,
   userGps: null,
@@ -392,7 +392,21 @@ function renderStationLive() {
   const STATION_CODES = STATION_TPCS;
   const nearest = findNearestStopCode();
   const useNearest = state.stationTarget === 'nearest' && nearest && !STATION_CODES.has(nearest.code);
-  const targetCodes = useNearest ? new Set([nearest.code]) : STATION_CODES;
+
+  let targetCodes = STATION_CODES;
+  if (useNearest) {
+    // Neem beide richtingen (beide kanten van de straat) van dezelfde bushalte mee
+    const sameStopCodes = Object.keys(state.allStopCoords).filter((c) => {
+      const info = state.allStopCoords[c];
+      return info && (info.name === nearest.name || haversineMeters(
+        state.allStopCoords[nearest.code].lat,
+        state.allStopCoords[nearest.code].lon,
+        info.lat,
+        info.lon
+      ) <= 80);
+    });
+    targetCodes = new Set(sameStopCodes.length > 0 ? sameStopCodes : [nearest.code]);
+  }
 
   if (badgeEl) {
     if (useNearest) {
@@ -808,11 +822,8 @@ document.addEventListener('DOMContentLoaded', () => {
       state.stationMode = !state.stationMode;
       btnStationMode.classList.toggle('active', state.stationMode);
       if (state.stationMode) {
+        state.stationTarget = 'nearest';
         startGpsWatch(true);
-        const nearest = findNearestStopCode();
-        if (nearest && nearest.dist < 350 && !STATION_TPCS.has(nearest.code)) {
-          state.stationTarget = 'nearest';
-        }
         fetchLiveBusesOnly();
       }
       renderStationLive();
