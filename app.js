@@ -1,58 +1,5 @@
 // OV in Apeldoorn — Uitsluitend 100% Live Rijdende Bussen (DRIVING/ARRIVED), GPS & Satellietbeelden
-
-const APELDOORN_STOPS = [
-  { code: 'Apd', name: 'Station Apeldoorn (Centrum)' },
-  { code: '50103', name: 'Gelre Ziekenhuis' },
-  { code: '500002', name: 'Marktplein' },
-  { code: '50072', name: 'De Eglantier' },
-  { code: '200001', name: 'Apenheul' },
-  { code: '1600002', name: 'Paleis Het Loo' },
-  { code: '50044', name: 'Balustrade' },
-  { code: '50050', name: 'Belastingkantoor' },
-  { code: '50056', name: 'Brug Deventerstraat' },
-  { code: '50065', name: 'Christiaan Geurtsweg' },
-  { code: '50073', name: 'De Heemgaard' },
-  { code: '50088', name: 'Eglantierlaan' },
-  { code: '50090', name: 'Ekro' },
-  { code: '95001', name: 'Fauststraat' },
-  { code: '50097', name: 'Ferguutgaarde' },
-  { code: '50214', name: 'GGNet' },
-  { code: '500006', name: 'Gedenknaald' },
-  { code: '50105', name: 'Gijsbrechtgaarde' },
-  { code: '9002', name: 'Grote Kerk' },
-  { code: '200002', name: 'Hoofdstraat' },
-  { code: '50124', name: 'Houttuinen-Noord' },
-  { code: '32382', name: 'J. Fruytierschool' },
-  { code: '50130', name: 'Jaromirgaarde' },
-  { code: '50131', name: 'Jean Monnetpark' },
-  { code: '50134', name: 'Julianakerk' },
-  { code: '50137', name: 'Kapelmeestershoeve' },
-  { code: '1600001', name: 'Koningin Julianatoren' },
-  { code: '50142', name: 'Kooikersdreef' },
-  { code: '50145', name: 'Laan van Erica' },
-  { code: '51184', name: 'Laan van Malkenschoten' },
-  { code: '50150', name: 'Laan van Spitsbergen' },
-  { code: '95002', name: 'Laan van de Dierenriem' },
-  { code: '2940010', name: 'Laan van de Leeuw' },
-  { code: '50156', name: 'Landdrostlaan' },
-  { code: '50171', name: 'Middachten' },
-  { code: '50173', name: 'Molecatenlaan' },
-  { code: '80011', name: 'Oosterlaan' },
-  { code: '9001', name: 'Oranjepark' },
-  { code: '800002', name: 'Pinksterbloem' },
-  { code: '50193', name: 'Rademakersdonk' },
-  { code: '50194', name: 'Randerode' },
-  { code: '50208', name: 'Schumanpark' },
-  { code: '50213', name: 'Soldeniersveld' },
-  { code: '50061', name: 'Station (Zuid)' },
-  { code: '100004', name: 'Station (Oost)' },
-  { code: '50234', name: 'Valkeniersdonk' },
-  { code: '682000014', name: 'Van Haeftenkazerne' },
-  { code: '50151', name: 'Vlietweg' },
-  { code: '50239', name: 'Wagenmakershoek' },
-  { code: '31356', name: 'Waltersingel' },
-  { code: '50246', name: 'Wilmersdorf' }
-];
+import { STATION_TPCS, APELDOORN_TPCS, APELDOORN_TPC_NAMES } from './stops-data.js';
 
 const OVAPI_PROXY_URL = 'https://ov-apeldoorn.petervroon.workers.dev';
 
@@ -442,7 +389,7 @@ function renderStationLive() {
   }
   card.style.display = 'flex';
 
-  const STATION_CODES = new Set(['50061', '100004']);
+  const STATION_CODES = STATION_TPCS;
   const nearest = findNearestStopCode();
   const useNearest = state.stationTarget === 'nearest' && nearest && !STATION_CODES.has(nearest.code);
   const targetCodes = useNearest ? new Set([nearest.code]) : STATION_CODES;
@@ -451,7 +398,13 @@ function renderStationLive() {
     if (useNearest) {
       badgeEl.textContent = `📍 ${nearest.name} (${formatDist(nearest.dist)})`;
     } else {
-      const stDist = state.userGps ? getStopDistanceMeters('50061') : null;
+      let stDist = null;
+      if (state.userGps) {
+        for (const sc of STATION_CODES) {
+          const d = getStopDistanceMeters(sc);
+          if (d !== null && (stDist === null || d < stDist)) stDist = d;
+        }
+      }
       badgeEl.textContent = stDist !== null
         ? `🚉 Station Apeldoorn (${formatDist(stDist)})`
         : '🚉 Station Apeldoorn';
@@ -619,85 +572,82 @@ async function fetchLiveBusesOnly() {
   }
 
   try {
-    const codes = APELDOORN_STOPS.map(s => s.code);
-    const mid = Math.ceil(codes.length / 2);
-    const [res1, res2] = await Promise.all([
-      fetch(`${state.proxyUrl}/stopareacode/${codes.slice(0, mid).join(',')}?t=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`${state.proxyUrl}/stopareacode/${codes.slice(mid).join(',')}?t=${Date.now()}`, { cache: 'no-store' })
-    ]);
-    if (!res1.ok || !res2.ok) throw new Error('OVapi fout');
-    const [d1, d2] = await Promise.all([res1.json(), res2.json()]);
-    const merged = { ...d1, ...d2 };
+    const CHUNK = 80;
+    const batches = [];
+    for (let i = 0; i < APELDOORN_TPCS.length; i += CHUNK) {
+      batches.push(APELDOORN_TPCS.slice(i, i + CHUNK));
+    }
+    const responses = await Promise.all(
+      batches.map(b => fetch(`${state.proxyUrl}/tpc/${b.join(',')}?t=${Date.now()}`, { cache: 'no-store' }))
+    );
+    if (responses.some(r => !r.ok)) throw new Error('OVapi fout');
+    const jsons = await Promise.all(responses.map(r => r.json()));
+    const merged = Object.assign({}, ...jsons);
 
     const rawTrips = new Map();
     const stationPasses = [];
     const nowMs = Date.now();
 
-    for (const stopCode of Object.keys(merged)) {
-      const stopGroup = merged[stopCode] || {};
-      const stopMeta = APELDOORN_STOPS.find(s => s.code === stopCode);
+    for (const tpc of Object.keys(merged)) {
+      const tpcObj = merged[tpc] || {};
+      const stopInfo = tpcObj.Stop || {};
+      if (stopInfo.Latitude && stopInfo.Longitude && !state.allStopCoords[tpc]) {
+        state.allStopCoords[tpc] = {
+          lat: stopInfo.Latitude,
+          lon: stopInfo.Longitude,
+          name: stopInfo.TimingPointName || APELDOORN_TPC_NAMES[tpc] || tpc
+        };
+      }
 
-      for (const tpc of Object.keys(stopGroup)) {
-        const tpcObj = stopGroup[tpc];
-        const stopInfo = tpcObj.Stop || {};
-        if (stopInfo.Latitude && stopInfo.Longitude && !state.allStopCoords[stopCode]) {
-          state.allStopCoords[stopCode] = {
-            lat: stopInfo.Latitude,
-            lon: stopInfo.Longitude,
-            name: stopMeta ? stopMeta.name : (stopInfo.TimingPointName || stopCode)
-          };
+      const passes = tpcObj.Passes || {};
+      for (const passKey of Object.keys(passes)) {
+        const p = passes[passKey];
+        if ((p.TransportType || 'BUS') !== 'BUS') continue;
+        const status = p.TripStopStatus;
+        const targetIso = p.TargetDepartureTime || p.TargetArrivalTime;
+        const expectedIso = p.ExpectedDepartureTime || p.ExpectedArrivalTime || targetIso;
+        const targetMs = new Date(targetIso || expectedIso).getTime() || 0;
+        const sortMs = new Date(expectedIso || targetIso).getTime() || 0;
+        if (!sortMs || sortMs < nowMs - 20 * 60000 || sortMs > nowMs + 45 * 60000) continue;
+        if (!stopInfo.Latitude || !stopInfo.Longitude) continue;
+
+        const line = String(p.LinePublicNumber || p.LinePlanningNumber || '?');
+        const operator = p.DataOwnerCode || 'OV';
+        const planKey = String(p.LinePlanningNumber || line);
+        const tripKey = `${operator}_${planKey}_${p.JourneyNumber || passKey}`;
+        const delaySec = targetMs ? Math.round((sortMs - targetMs) / 1000) : 0;
+
+        const item = {
+          id: passKey,
+          tripKey,
+          stopCode: tpc,
+          lat: stopInfo.Latitude,
+          lon: stopInfo.Longitude,
+          line,
+          destination: p.DestinationName50 || p.LineName || 'Onbekende bestemming',
+          operator,
+          platform: stopInfo.TimingPointName || APELDOORN_TPC_NAMES[tpc] || tpc,
+          targetTime: fmtTime(targetIso),
+          expectedTime: fmtTime(expectedIso),
+          sortMs,
+          delaySec,
+          delayMin: getMinutesDiff(targetIso, expectedIso),
+          cancelled: status === 'CANCEL',
+          status,
+          etaMin: getMinutesUntil(expectedIso || targetIso),
+          tripStopStatus: status,
+          journeyStopType: p.JourneyStopType || '',
+          userStopOrder: Number(p.UserStopOrderNumber || 0)
+        };
+
+        if (status === 'DRIVING' || status === 'ARRIVED' || status === 'CANCEL' || status === 'PLANNED') {
+          stationPasses.push(item);
         }
 
-        const passes = tpcObj.Passes || {};
-        for (const passKey of Object.keys(passes)) {
-          const p = passes[passKey];
-          if ((p.TransportType || 'BUS') !== 'BUS') continue;
-          const status = p.TripStopStatus;
-          const targetIso = p.TargetDepartureTime || p.TargetArrivalTime;
-          const expectedIso = p.ExpectedDepartureTime || p.ExpectedArrivalTime || targetIso;
-          const targetMs = new Date(targetIso || expectedIso).getTime() || 0;
-          const sortMs = new Date(expectedIso || targetIso).getTime() || 0;
-          if (!sortMs || sortMs < nowMs - 20 * 60000 || sortMs > nowMs + 45 * 60000) continue;
-          if (!stopInfo.Latitude || !stopInfo.Longitude) continue;
+        if (status !== 'DRIVING' && status !== 'ARRIVED' && status !== 'PASSED') continue;
 
-          const line = String(p.LinePublicNumber || p.LinePlanningNumber || '?');
-          const operator = p.DataOwnerCode || 'OV';
-          const planKey = String(p.LinePlanningNumber || line);
-          const tripKey = `${operator}_${planKey}_${p.JourneyNumber || passKey}`;
-          const delaySec = targetMs ? Math.round((sortMs - targetMs) / 1000) : 0;
-
-          const item = {
-            id: passKey,
-            tripKey,
-            stopCode,
-            lat: stopInfo.Latitude,
-            lon: stopInfo.Longitude,
-            line,
-            destination: p.DestinationName50 || p.LineName || 'Onbekende bestemming',
-            operator,
-            platform: stopInfo.TimingPointName || tpc,
-            targetTime: fmtTime(targetIso),
-            expectedTime: fmtTime(expectedIso),
-            sortMs,
-            delaySec,
-            delayMin: getMinutesDiff(targetIso, expectedIso),
-            cancelled: status === 'CANCEL',
-            status,
-            etaMin: getMinutesUntil(expectedIso || targetIso),
-            tripStopStatus: status,
-            journeyStopType: p.JourneyStopType || '',
-            userStopOrder: Number(p.UserStopOrderNumber || 0)
-          };
-
-          if (status === 'DRIVING' || status === 'ARRIVED' || status === 'CANCEL' || status === 'PLANNED') {
-            stationPasses.push(item);
-          }
-
-          if (status !== 'DRIVING' && status !== 'ARRIVED' && status !== 'PASSED') continue;
-
-          if (!rawTrips.has(tripKey)) rawTrips.set(tripKey, []);
-          rawTrips.get(tripKey).push(item);
-        }
+        if (!rawTrips.has(tripKey)) rawTrips.set(tripKey, []);
+        rawTrips.get(tripKey).push(item);
       }
     }
     state.stationPasses = stationPasses;
@@ -726,7 +676,7 @@ async function fetchLiveBusesOnly() {
     }
 
     // Detecteer lijnwissels / nummerwisselingen (bijv. 3 -> 4, 4 -> 3, of LAST -> FIRST bij eindhalte)
-    const HUB_STOPS = new Set(['50061', '100004', '500002', 'Apd']);
+    const HUB_STOPS = new Set([...STATION_TPCS, '40551003', '40551004']);
     const isLinkedPair = (l1, l2) => (l1 === '3' && l2 === '4') || (l1 === '4' && l2 === '3');
 
     for (const entryA of tripEntries) {
@@ -860,7 +810,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (state.stationMode) {
         startGpsWatch(true);
         const nearest = findNearestStopCode();
-        if (nearest && nearest.dist < 350 && !['50061', '100004'].includes(nearest.code)) {
+        if (nearest && nearest.dist < 350 && !STATION_TPCS.has(nearest.code)) {
           state.stationTarget = 'nearest';
         }
         fetchLiveBusesOnly();
