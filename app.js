@@ -715,8 +715,8 @@ async function fetchLiveBusesOnly() {
     const responses = await Promise.all(
       batches.map(b => fetch(`${state.proxyUrl}/tpc/${b.join(',')}?t=${Date.now()}`, { cache: 'no-store' }))
     );
-    if (responses.some(r => !r.ok)) throw new Error('OVapi fout');
-    const jsons = await Promise.all(responses.map(r => r.json()));
+    if (responses.every(r => !r.ok)) throw new Error('OVapi fout');
+    const jsons = await Promise.all(responses.map(r => (r.ok ? r.json() : {})));
     const merged = Object.assign({}, ...jsons);
 
     const rawTrips = new Map();
@@ -796,7 +796,9 @@ async function fetchLiveBusesOnly() {
 
       const currentStop = liveStops.find(s => s.sortMs >= nowMs - 2 * 60000) || liveStops[liveStops.length - 1];
       const hasRecentPass = passedStops.some(s => s.sortMs >= nowMs - 15 * 60000 && s.sortMs <= nowMs + 60000);
-      const isImminent = currentStop.sortMs >= nowMs - 2 * 60000 && currentStop.sortMs <= nowMs + 8 * 60000;
+      const isRegional = currentStop.line.length >= 3;
+      const aheadWindowMs = (isRegional ? 15 : 8) * 60000;
+      const isImminent = currentStop.sortMs >= nowMs - 2 * 60000 && currentStop.sortMs <= nowMs + aheadWindowMs;
       const isMidTrip = hasRecentPass && currentStop.sortMs >= nowMs - 2 * 60000 && currentStop.sortMs <= nowMs + 20 * 60000;
 
       tripEntries.push({
